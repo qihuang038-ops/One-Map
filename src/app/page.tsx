@@ -18,6 +18,7 @@ import ReactFlow, {
   useNodesState,
   useReactFlow,
 } from "reactflow";
+import MapboxMap from "./MapboxMap";
 import "reactflow/dist/style.css";
 
 type ModuleKey = "workspace" | "resources" | "agents";
@@ -1580,7 +1581,13 @@ function Workspace({
             ) : null}
           </aside>
 
-          <section className="task-result-workbench">
+          <section
+            className={
+              openedResultTabs.length > 0
+                ? "task-result-workbench has-result-tabs"
+                : "task-result-workbench"
+            }
+          >
             {openedResultTabs.length > 0 ? (
               <div className="task-result-tabs">
                 {openedResultTabs.map((tab) => (
@@ -1603,11 +1610,7 @@ function Workspace({
             <div className="task-result-content">
               {activeTaskTab === "space" || !selectedResultTab ? (
                 <div className="task-map-view">
-                  <div className="analysis-map">
-                    <span className="map-patch patch-risk-high">高风险</span>
-                    <span className="map-patch patch-risk-mid">中风险</span>
-                    <span className="map-patch patch-approval">审批范围</span>
-                  </div>
+                  <MapboxMap />
                 </div>
               ) : null}
               {selectedResultTab ? (
@@ -1626,11 +1629,7 @@ function Workspace({
                         </div>
                         <button className="secondary-button" type="button">下载数据</button>
                       </div>
-                      <div className="analysis-map">
-                        <span className="map-patch patch-risk-high">当前图层</span>
-                        <span className="map-patch patch-risk-mid">疑似变化</span>
-                        <span className="map-patch patch-approval">审批范围</span>
-                      </div>
+                      <MapboxMap />
                     </div>
                   ) : (
                     <pre className="result-text-preview">
