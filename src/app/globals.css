@@ -6163,7 +6163,7 @@ p {
   color: #52606b;
 }
 
-/* Global type scale normalization */
+/* 全局字号规范化 */
 h1,
 .page-heading h1 {
   font-size: 36px;
