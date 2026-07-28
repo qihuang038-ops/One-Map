@@ -59,7 +59,7 @@ Copy-Item .env.example .env.local
 NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN=pk.your_public_mapbox_token_here
 
 # Spring Boot 后端地址，必须与后端实际监听端口一致。
-NEXT_PUBLIC_API_BASE_URL=http://localhost:8080
+NEXT_PUBLIC_API_BASE_URL=http://localhost:9002
 ```
 
 `.env.local` 已被 Git 忽略。请勿提交 Mapbox 令牌、私密令牌或其他服务凭据。
@@ -76,7 +76,7 @@ http://223.2.44.94:8000
 
 | 环境变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `SERVER_PORT` | 配置文件当前值为 `9002` | 后端监听端口；推荐本项目本地开发使用 `8080` |
+| `SERVER_PORT` | `9002` | 后端监听端口 |
 | `SAM3_BASE_URL` | `http://223.2.44.94:8000` | SAMGeo 服务地址 |
 | `SAM3_MODEL_ID` | `facebook/sam3` | SAM3 模型标识 |
 | `SAM3_BACKEND` | `meta` | SAM3 推理后端 |
@@ -92,7 +92,6 @@ http://223.2.44.94:8000
 
 ```powershell
 cd backend
-$env:SERVER_PORT="8080"
 .\mvnw.cmd spring-boot:run
 ```
 
@@ -111,7 +110,7 @@ npm run dev
 ```bash
 cd backend
 chmod +x mvnw
-SERVER_PORT=8080 ./mvnw spring-boot:run
+./mvnw spring-boot:run
 ```
 
 终端二：
@@ -127,7 +126,7 @@ npm run dev
 服务启动后访问：
 
 - 前端页面：`http://localhost:4273`
-- 后端健康检查：`http://localhost:8080/actuator/health`
+- 后端健康检查：`http://localhost:9002/actuator/health`
 
 健康检查应返回：
 
@@ -172,12 +171,12 @@ cd backend
 更换端口并同步修改前端地址，例如：
 
 ```powershell
-$env:SERVER_PORT="8081"
+$env:SERVER_PORT="9003"
 .\mvnw.cmd spring-boot:run
 ```
 
 ```dotenv
-NEXT_PUBLIC_API_BASE_URL=http://localhost:8081
+NEXT_PUBLIC_API_BASE_URL=http://localhost:9003
 ```
 
 ### 地图无法加载

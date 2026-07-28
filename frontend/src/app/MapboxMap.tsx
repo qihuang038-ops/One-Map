@@ -41,7 +41,7 @@ type GeographicBounds = {
   north: number;
 };
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") || "http://localhost:8080";
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") || "http://localhost:9002";
 const MIN_SELECTION_SIZE = 32;
 const AOI_SOURCE_ID = "algorithm-aoi-selection";
 const AOI_FILL_LAYER_ID = "algorithm-aoi-selection-fill";
