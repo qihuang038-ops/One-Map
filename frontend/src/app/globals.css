@@ -744,6 +744,132 @@ p {
   font-size: 12px;
 }
 
+.city-personal-library {
+  min-height: 0;
+}
+
+.city-personal-library-card {
+  min-height: 620px;
+}
+
+.city-resource-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.city-resource-actions .secondary-button.active {
+  border-color: #9cc9bb;
+  background: var(--primary-soft);
+  color: var(--primary-strong);
+  font-weight: 800;
+}
+
+.city-resource-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px 150px;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.city-resource-toolbar input,
+.city-resource-toolbar select {
+  height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--text);
+  padding: 0 12px;
+  outline: none;
+}
+
+.city-resource-table {
+  display: grid;
+  gap: 8px;
+}
+
+.city-resource-table .header,
+.city-resource-row {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.4fr) 130px minmax(180px, 1fr) 110px 120px 110px;
+  align-items: center;
+  gap: 10px;
+}
+
+.city-resource-table .header {
+  border-radius: 7px;
+  background: #edf5f2;
+  color: var(--primary-strong);
+  padding: 10px 12px;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.city-resource-row {
+  width: 100%;
+  border: 1px solid #d8e6e1;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text);
+  padding: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.city-resource-row:hover {
+  border-color: #9cc9bb;
+  background: #f8fbfa;
+}
+
+.city-resource-row b {
+  color: var(--text);
+  font-size: 15px;
+}
+
+.city-resource-row span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.city-resource-row strong {
+  justify-self: start;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary-strong);
+  padding: 5px 9px;
+  font-size: 13px;
+}
+
+.city-resource-row em {
+  color: var(--primary-strong);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.city-upload-modal {
+  width: min(1040px, calc(100vw - 80px));
+  height: auto;
+  max-height: calc(100vh - 80px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 24px 70px rgba(24, 37, 45, 0.24);
+}
+
+.city-upload-modal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.city-upload-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .province-review-row .status-pending {
   background: #fff3d8;
   color: #9a5a00;

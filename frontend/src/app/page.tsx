@@ -3559,6 +3559,8 @@ function ResourceCenter({
   const [provinceResourceTestState, setProvinceResourceTestState] = useState<"idle" | "testing" | "passed">("idle");
   const [provinceReviewStatusOverrides, setProvinceReviewStatusOverrides] = useState<Record<string, string>>({});
   const [provinceReviewFeedback, setProvinceReviewFeedback] = useState("请补充资源适用范围、样例请求数据和失败场景说明。");
+  const [cityLibraryMode, setCityLibraryMode] = useState<"mine" | "platform">("mine");
+  const [cityUploadModalOpen, setCityUploadModalOpen] = useState(false);
   const [connectivityState, setConnectivityState] = useState<"idle" | "testing" | "passed">("idle");
   const [uploadFields, setUploadFields] = useState([
     { id: "scene_id", name: "scene_id", type: "文本", desc: "影像场景编号", required: "必填", system: true },
@@ -3654,19 +3656,6 @@ function ResourceCenter({
     ["永久基本农田库", "空间拓扑检查", "已完成", "空间维度"],
     ["耕地保护政策法规库", "规则条款结构化", "待复核", "知识维度"],
   ];
-  const sharingCards = userRole === "province"
-    ? [
-        ["业务群组", "6", "按耕地保护、规划审查、用地审批等业务建立"],
-        ["待审批资源", "11", "模型 4 / 智能体 3 / 多智能体系统 2 / 数据知识 2"],
-        ["省级资源包", "28", "多来源数据、知识、模型和智能体已标准化"],
-        ["可下发资源", "42", "面向群组内市级单位按权限下拉使用"],
-      ]
-    : [
-        ["参与群组", "3", "耕地保护协同组、用地审批试点组、规划审查组"],
-        ["本市上传", "9", "模型 2 / 智能体 3 / 数据 2 / 知识库 2"],
-        ["审核中", "4", "2 个待省级审批，2 个正在标准化治理"],
-        ["可下拉资源", "18", "省级治理后授权给本市使用的资源"],
-      ];
   const collaborationGroups = [
     {
       name: "耕地保护协同组",
@@ -3703,6 +3692,21 @@ function ResourceCenter({
     ["南京市变化识别模型", "模型资源", "耕地保护协同组", "已提交省级审批", "补充模型说明"],
     ["设施农业判别规则库", "知识库", "耕地保护协同组", "省级编辑中", "查看治理进度"],
     ["城郊耕地图斑样本库", "数据库", "耕地保护协同组", "已并入省级资源包", "查看资源包"],
+  ];
+  const cityPersonalResources = [
+    ["南京市变化识别模型", "模型资源", "个人上传", "已提交", "2026-07-21", "查看进度"],
+    ["设施农业判别规则库", "知识库", "个人上传", "编辑中", "2026-07-20", "补充材料"],
+    ["城郊耕地图斑样本库", "数据库", "个人上传", "已入库", "2026-07-18", "查看资源"],
+    ["用地监测辅助智能体", "智能体", "个人草稿", "草稿", "2026-07-17", "继续编辑"],
+    ["审批材料识别测试集", "数据资源", "个人上传", "已提交", "2026-07-15", "查看进度"],
+    ["规划审查规则片段库", "知识库", "个人草稿", "草稿", "2026-07-12", "继续编辑"],
+  ];
+  const cityPlatformResources = [
+    ["省级耕地保护数据资源包", "数据库", "省级平台", "可下拉", "2026-07-22", "下拉资源"],
+    ["耕地保护政策与地方规则包", "知识库", "省级平台", "可下拉", "2026-07-21", "下拉资源"],
+    ["变化识别模型标准服务", "模型资源", "省级平台", "可调用", "2026-07-20", "申请调用"],
+    ["用地监测多智能体模板", "多智能体系统", "省级平台", "可复用", "2026-07-18", "复制模板"],
+    ["审批材料识别模型", "模型资源", "省级平台", "可调用", "2026-07-16", "申请调用"],
   ];
   const sharedPackages = [
     ["省级耕地保护数据资源包", "数据库", "省级统建 / 市县按标准上传", "已发布", "南京、苏州、盐城"],
@@ -4056,16 +4060,16 @@ function ResourceCenter({
         <section className="resource-workbench-hero compact">
           <div>
             <span>{isProvinceUser ? "省级资源共享" : "市级资源共享"}</span>
-            <h2>{isProvinceUser ? "业务群组、资源审批与省级资源包治理" : "群组内资源上传、审核进度与授权资源下拉"}</h2>
+            <h2>{isProvinceUser ? "业务群组、资源审批与省级资源包治理" : "个人资源库与平台资源下拉"}</h2>
             <p>
               {isProvinceUser
                 ? "按业务建立省市协同群组，限定资源上传和下发范围，对市级上传的模型、智能体、系统、知识库和数据库进行审批与标准化治理。"
-                : "市级单位只能在所属业务群组内上传资源、查看审批治理进度，并下拉省级治理后授权给本群组的资源。"}
+                : "市级用户可以查看个人上传资源、下拉平台授权资源，也可以将本地资源提交到省级单位审核。"}
             </p>
           </div>
           <div className="resource-workbench-actions">
-            <button className="secondary-button">{isProvinceUser ? "新建业务群组" : "查看所属群组"}</button>
-            <button className="primary-button">{isProvinceUser ? "处理审批请求" : "上传群组资源"}</button>
+            <button className="secondary-button">{isProvinceUser ? "新建业务群组" : "下拉平台资源"}</button>
+            <button className="primary-button">{isProvinceUser ? "处理审批请求" : "上传到省级审核"}</button>
           </div>
         </section>
         {isProvinceUser ? (
@@ -4291,96 +4295,116 @@ function ResourceCenter({
           ) : null}
           </>
         ) : (
-          <>
-            <section className="resource-summary-grid">
-              {sharingCards.map(([label, value, hint]) => (
-                <article key={label}>
-                  <span>{label}</span>
-                  <strong>{value}</strong>
-                  <small>{hint}</small>
-                </article>
-              ))}
-            </section>
-            <section className="resource-sharing-layout role-aware">
-              <article className="resource-governance-card wide">
-                <div className="resource-panel-title">
-                  <strong>业务协同群组</strong>
-                  <span>资源上传、审批、下发均限定在群组成员范围内</span>
+          <section className="city-personal-library">
+            <article className="resource-governance-card city-personal-library-card">
+              <div className="resource-panel-title">
+                <strong>{cityLibraryMode === "mine" ? "我的上传资源" : "平台可下拉资源"}</strong>
+                <div className="city-resource-actions">
+                  <button
+                    className={cityLibraryMode === "mine" ? "secondary-button active" : "secondary-button"}
+                    onClick={() => setCityLibraryMode("mine")}
+                    type="button"
+                  >
+                    查看自己上传的资源
+                  </button>
+                  <button
+                    className={cityLibraryMode === "platform" ? "secondary-button active" : "secondary-button"}
+                    onClick={() => setCityLibraryMode("platform")}
+                    type="button"
+                  >
+                    下拉平台资源
+                  </button>
+                  <button className="primary-button" onClick={() => setCityUploadModalOpen(true)} type="button">
+                    上传到省级审核
+                  </button>
                 </div>
-                <div className="sharing-group-list">
-                  {collaborationGroups.map((group) => (
-                    <div key={group.name}>
-                      <header>
-                        <b>{group.name}</b>
-                        <strong>{group.status}</strong>
-                      </header>
-                      <p>{group.scene}</p>
-                      <section>
-                        <span>省级成员</span>
-                        <em>{group.provinceMembers.join("、")}</em>
-                      </section>
-                      <section>
-                        <span>市级成员</span>
-                        <em>{group.cityMembers.join("、")}</em>
-                      </section>
+              </div>
+              <div className="city-resource-toolbar">
+                <input placeholder="搜索资源名称、类型或来源" />
+                <select defaultValue="全部类型">
+                  <option>全部类型</option>
+                  <option>数据资源</option>
+                  <option>模型资源</option>
+                  <option>知识库</option>
+                  <option>智能体</option>
+                </select>
+                <select defaultValue="全部状态">
+                  <option>全部状态</option>
+                  <option>草稿</option>
+                  <option>已提交</option>
+                  <option>编辑中</option>
+                  <option>已入库</option>
+                </select>
+              </div>
+              <div className="city-resource-table">
+                <div className="header">
+                  <span>资源名称</span>
+                  <span>类型</span>
+                  <span>资源来源</span>
+                  <span>状态</span>
+                  <span>最近更新</span>
+                  <span>操作</span>
+                </div>
+                {(cityLibraryMode === "mine" ? cityPersonalResources : cityPlatformResources).map(([name, type, group, status, updated, action]) => (
+                  <button className="city-resource-row" key={name} type="button">
+                    <b>{name}</b>
+                    <span>{type}</span>
+                    <span>{group}</span>
+                    <strong>{status}</strong>
+                    <span>{updated}</span>
+                    <em>{action}</em>
+                  </button>
+                ))}
+              </div>
+            </article>
+            {cityUploadModalOpen ? (
+              <div className="resource-service-overlay province-modal-overlay">
+                <section className="resource-service-drawer city-upload-modal" role="dialog" aria-label="上传到省级审核">
+                  <header className="resource-service-header">
+                    <div>
+                      <span>上传到省级审核</span>
+                      <h2>登记资源</h2>
+                      <p>按约定补充资源信息，提交后进入省级审批与治理队列。</p>
                     </div>
-                  ))}
-                </div>
-              </article>
-              <article className="resource-governance-card">
-                <div className="resource-panel-title">
-                  <strong>市级工作台</strong>
-                  <span>上传、补充信息和查看进度</span>
-                </div>
-                <div className="sharing-action-stack">
-                  {[
-                    ["群组内上传", "选择所属业务群组，提交模型、智能体、系统或数据知识资源"],
-                    ["按约定补充信息", "填写输入输出、服务接口、版本、元数据和适用场景"],
-                    ["查看省级治理进度", "跟踪审批、标准化治理和退回补正意见"],
-                    ["下拉授权资源", "获取省级治理后的模型、智能体、资源包和多智能体模板"],
-                  ].map(([title, desc]) => (
-                    <div key={title}>
-                      <b>{title}</b>
-                      <span>{desc}</span>
-                    </div>
-                  ))}
-                </div>
-              </article>
-              <article className="resource-governance-card wide">
-                <div className="resource-panel-title">
-                  <strong>本市上传与审核进度</strong>
-                  <span>仅展示本单位在所属群组内提交的资源</span>
-                </div>
-                <div className="sharing-flow-list">
-                  {cityUploadQueue.map(([name, type, sourceOrGroup, groupOrStatus, statusOrAction]) => (
-                    <div key={name + type}>
-                      <span>{type}</span>
-                      <b>{name}</b>
-                      <em>{sourceOrGroup} → {groupOrStatus}</em>
-                      <strong>{statusOrAction}</strong>
-                    </div>
-                  ))}
-                </div>
-              </article>
-              <article className="resource-governance-card">
-                <div className="resource-panel-title">
-                  <strong>可下拉资源</strong>
-                  <span>标准化治理后可在授权范围内复用</span>
-                </div>
-                <div className="sharing-package-list">
-                  {sharedPackages.map(([name, type, source, status, scope]) => (
-                    <div key={name}>
-                      <b>{name}</b>
-                      <span>{type}</span>
-                      <p>{source}</p>
-                      <em>{scope}</em>
-                      <strong>{status}</strong>
-                    </div>
-                  ))}
-                </div>
-              </article>
-            </section>
-          </>
+                    <button className="secondary-button" onClick={() => setCityUploadModalOpen(false)} type="button">
+                      关闭
+                    </button>
+                  </header>
+                  <div className="city-upload-modal-grid">
+                    <article className="resource-upload-card">
+                      <div className="resource-upload-title">
+                        <strong>基础信息</strong>
+                        <span>资源提交后由省级单位审核，审核通过后可进入平台资源目录。</span>
+                      </div>
+                      <div className="resource-form-grid">
+                        <label>资源名称<input defaultValue="南京市变化识别模型" /></label>
+                        <label>资源类型<select defaultValue="模型资源"><option>数据资源</option><option>模型资源</option><option>知识库</option><option>智能体</option><option>多智能体系统</option></select></label>
+                        <label>提交范围<select defaultValue="省级审核"><option>省级审核</option><option>平台资源目录</option><option>个人资源库</option></select></label>
+                        <label>版本号<input defaultValue="v1.0.0" /></label>
+                        <label className="full-row">资源说明<textarea defaultValue="用于识别近期疑似变化图斑，输出变化检测栅格结果。" /></label>
+                      </div>
+                    </article>
+                    <article className="resource-upload-card">
+                      <div className="resource-upload-title">
+                        <strong>服务接口与标准</strong>
+                        <span>省级将依据这些信息进行标准化治理和联通测试。</span>
+                      </div>
+                      <div className="resource-form-grid">
+                        <label className="full-row">服务地址<input defaultValue="https://nanjing.example.gov.cn/model/change-detect" /></label>
+                        <label>输入标准<input defaultValue="JSON / 栅格" /></label>
+                        <label>输出标准<input defaultValue="栅格" /></label>
+                        <label className="full-row">样例请求参数<textarea defaultValue={'{"image_url":"https://sample.example/rs.tif","bbox":"118.62,31.82,119.04,32.13"}'} /></label>
+                      </div>
+                    </article>
+                  </div>
+                  <div className="city-upload-modal-actions">
+                    <button className="secondary-button" onClick={() => setCityUploadModalOpen(false)} type="button">取消</button>
+                    <button className="primary-button" onClick={() => setCityUploadModalOpen(false)} type="button">提交省级审核</button>
+                  </div>
+                </section>
+              </div>
+            ) : null}
+          </section>
         )}
       </div>
     );
