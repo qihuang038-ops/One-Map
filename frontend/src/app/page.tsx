@@ -18,6 +18,7 @@ import ReactFlow, {
   useNodesState,
   useReactFlow,
 } from "reactflow";
+import MapboxMap, { type SegmentationStatus } from "./MapboxMap";
 import "reactflow/dist/style.css";
 
 type ModuleKey = "workspace" | "resources" | "agents";
@@ -1153,7 +1154,9 @@ function Workspace({
   const [taskStandardNodes, setTaskStandardNodes] = useState<
     Array<{ id: string; side: "input" | "output"; dataTypes: string[] }>
   >([]);
-  const [runSignal, setRunSignal] = useState(0);
+  const [runSignal] = useState(0);
+  const [segmentationRequestId, setSegmentationRequestId] = useState(0);
+  const [segmentationStatus, setSegmentationStatus] = useState<SegmentationStatus>("idle");
   const [openedResultTabs, setOpenedResultTabs] = useState<
     Array<{ id: string; label: string; type: string; layer?: boolean }>
   >([]);
@@ -1365,7 +1368,8 @@ function Workspace({
   };
   const selectedInputStandardNode = taskStandardNodes.find((node) => node.side === "input");
   const handleRunTask = () => {
-    setRunSignal((current) => current + 1);
+    setActiveTaskTab("space");
+    setSegmentationRequestId((current) => current + 1);
   };
   const handleRunComplete = useCallback(() => {
     const now = new Date();
@@ -1580,7 +1584,13 @@ function Workspace({
             ) : null}
           </aside>
 
-          <section className="task-result-workbench">
+          <section
+            className={
+              openedResultTabs.length > 0
+                ? "task-result-workbench has-result-tabs"
+                : "task-result-workbench"
+            }
+          >
             {openedResultTabs.length > 0 ? (
               <div className="task-result-tabs">
                 {openedResultTabs.map((tab) => (
@@ -1603,11 +1613,10 @@ function Workspace({
             <div className="task-result-content">
               {activeTaskTab === "space" || !selectedResultTab ? (
                 <div className="task-map-view">
-                  <div className="analysis-map">
-                    <span className="map-patch patch-risk-high">高风险</span>
-                    <span className="map-patch patch-risk-mid">中风险</span>
-                    <span className="map-patch patch-approval">审批范围</span>
-                  </div>
+                  <MapboxMap
+                    onSegmentationStatusChange={setSegmentationStatus}
+                    selectionRequestId={segmentationRequestId}
+                  />
                 </div>
               ) : null}
               {selectedResultTab ? (
@@ -1626,11 +1635,7 @@ function Workspace({
                         </div>
                         <button className="secondary-button" type="button">下载数据</button>
                       </div>
-                      <div className="analysis-map">
-                        <span className="map-patch patch-risk-high">当前图层</span>
-                        <span className="map-patch patch-risk-mid">疑似变化</span>
-                        <span className="map-patch patch-approval">审批范围</span>
-                      </div>
+                      <MapboxMap />
                     </div>
                   ) : (
                     <pre className="result-text-preview">
@@ -1745,7 +1750,18 @@ function Workspace({
               <button className="secondary-button" onClick={() => openStandardModal("output")} type="button">
                 标准输出
               </button>
-              <button className="primary-button" onClick={handleRunTask} type="button">运行</button>
+              <button
+                className="primary-button"
+                disabled={segmentationStatus === "processing"}
+                onClick={handleRunTask}
+                type="button"
+              >
+                {segmentationStatus === "processing"
+                  ? "识别中"
+                  : segmentationStatus === "selecting"
+                    ? "框选中"
+                    : "运行"}
+              </button>
               <button className="secondary-button" type="button">按步调试</button>
               <button className="secondary-button" type="button">暂停</button>
               <button className="secondary-button danger-button" type="button">终止</button>
