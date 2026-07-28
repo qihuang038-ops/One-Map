@@ -1,0 +1,32 @@
+spring:
+  application:
+    name: cropland-segmentation-backend
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 22MB
+
+server:
+  port: ${SERVER_PORT:9002}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+application:
+  cors:
+    allowed-origins:
+      - http://localhost:4273
+      - http://127.0.0.1:4273
+  sam3:
+    base-url: ${SAM3_BASE_URL:http://223.2.44.94:8000}
+    model-id: ${SAM3_MODEL_ID:facebook/sam3}
+    backend: ${SAM3_BACKEND:meta}
+    prompt: ${SAM3_PROMPT:耕地}
+    fallback-prompt: ${SAM3_FALLBACK_PROMPT:farmland}
+    confidence-threshold: ${SAM3_CONFIDENCE_THRESHOLD:0.5}
+    connect-timeout: 10s
+    read-timeout: 5m
