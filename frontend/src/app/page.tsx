@@ -18,7 +18,7 @@ import ReactFlow, {
   useNodesState,
   useReactFlow,
 } from "reactflow";
-import MapboxMap, { type SegmentationStatus } from "./MapboxMap";
+import MapboxMap, { type SegmentationStatus, type VectorStatistics } from "./MapboxMap";
 import "reactflow/dist/style.css";
 
 type ModuleKey = "workspace" | "resources" | "agents";
@@ -106,9 +106,9 @@ const resources: ResourceItem[] = [
   },
   {
     id: "model-1",
-    name: "遥感变化监测调度智能体",
+    name: "遥感图像识别智能体",
     category: "model",
-    description: "根据任务 JSON 检索候选模型，输出模型选择、参数和数据适配关系。",
+    description: "根据任务 JSON 调用遥感图像识别能力，输出模型选择、参数和识别执行方案。",
     inputType: "JSON",
     outputType: "JSON",
     kind: "agent",
@@ -117,8 +117,8 @@ const resources: ResourceItem[] = [
     id: "execution-1",
     name: "用地监测计算执行智能体",
     category: "execution",
-    description: "接收调度 JSON，完成数据检索、图斑上下文装配和模型执行，输出栅格成果。",
-    inputType: "JSON",
+    description: "接收调度 JSON 和矢量图斑输入，完成数据检索、图斑上下文装配和模型执行，输出栅格成果。",
+    inputType: "JSON / 矢量",
     outputType: "栅格",
     kind: "agent",
   },
@@ -133,11 +133,11 @@ const resources: ResourceItem[] = [
   },
   {
     id: "judge-1",
-    name: "图斑合规研判智能体",
+    name: "图斑核验与统计智能体",
     category: "judgement",
-    description: "融合任务目标、矢量数据包和规则依据，实现合规研判。",
+    description: "融合任务目标、矢量图斑和规则依据，完成图斑核验、面积统计和结构化结果生成。",
     inputType: "文本 / 矢量 / JSON",
-    outputType: "矢量 / JSON / 文本",
+    outputType: "矢量 / JSON / 表格",
     kind: "agent",
   },
   {
@@ -200,9 +200,9 @@ const initialNodes: Node<FlowNodeData>[] = [
     type: "agent",
     position: { x: 420, y: 250 },
     data: {
-      label: "遥感变化监测调度智能体",
+      label: "遥感图像识别智能体",
       category: "模型调度",
-      description: "依据任务 JSON 检索候选模型，输出模型选择、参数和数据适配关系。",
+      description: "依据任务 JSON 调用遥感图像识别能力，输出模型选择、参数和识别执行方案。",
       inputType: "JSON",
       outputType: "JSON",
       kind: "agent",
@@ -213,11 +213,11 @@ const initialNodes: Node<FlowNodeData>[] = [
     type: "agent",
     position: { x: 1140, y: 145 },
     data: {
-      label: "图斑合规研判智能体",
+      label: "图斑核验与统计智能体",
       category: "数据研判",
-      description: "融合任务目标、矢量数据包和规则依据，输出空间研判结果。",
+      description: "融合任务目标、矢量图斑和规则依据，完成图斑核验、面积统计和结构化结果生成。",
       inputType: "文本 / 矢量 / JSON",
-      outputType: "矢量 / JSON / 文本",
+      outputType: "矢量 / JSON / 表格",
       kind: "agent",
     },
   },
@@ -228,8 +228,8 @@ const initialNodes: Node<FlowNodeData>[] = [
     data: {
       label: "用地监测计算执行智能体",
       category: "计算执行",
-      description: "接收调度 JSON，完成数据检索、图斑上下文装配和模型执行，输出栅格成果。",
-      inputType: "JSON",
+      description: "接收调度 JSON 和矢量图斑输入，完成数据检索、图斑上下文装配和模型执行，输出栅格成果。",
+      inputType: "JSON / 矢量",
       outputType: "栅格",
       kind: "agent",
     },
@@ -402,6 +402,54 @@ function normalizeDataStandardLabel(label: string) {
   if (label.includes("文档") || label.includes("报告") || label.includes("PDF")) return "PDF";
   return "其他类型";
 }
+
+const fallbackVectorStatistics: VectorStatistics = {
+  source: "核验后图斑矢量结果",
+  generatedAt: "2026-07-03T09:42:00.000Z",
+  featureCount: 3,
+  totalAreaSquareMeters: 185613.3,
+  totalAreaMu: 278.42,
+  totalAreaHectares: 18.5613,
+  fields: [
+    "patchId",
+    "geometryType",
+    "areaSquareMeters",
+    "areaMu",
+    "areaHectares",
+    "areaLabel",
+    "landType",
+    "district",
+  ],
+  features: [
+    {
+      patchId: "TB-001",
+      geometryType: "Polygon",
+      areaSquareMeters: 28120,
+      areaMu: 42.18,
+      areaHectares: 2.812,
+      areaLabel: "28,120 m²",
+      originalProperties: { landType: "水田", district: "示范镇" },
+    },
+    {
+      patchId: "TB-002",
+      geometryType: "Polygon",
+      areaSquareMeters: 24500,
+      areaMu: 36.75,
+      areaHectares: 2.45,
+      areaLabel: "24,500 m²",
+      originalProperties: { landType: "旱地", district: "中心镇" },
+    },
+    {
+      patchId: "TB-003",
+      geometryType: "Polygon",
+      areaSquareMeters: 13086.7,
+      areaMu: 19.63,
+      areaHectares: 1.3087,
+      areaLabel: "13,087 m²",
+      originalProperties: { landType: "水浇地", district: "东部片区" },
+    },
+  ],
+};
 
 function getPortValueByHandle(
   value: string,
@@ -996,6 +1044,11 @@ function TaskExecutionCanvas({
     () => ({ agent: AgentNode, tool: ToolNode, resource: ResourceNode }),
     [],
   );
+  const onRunCompleteRef = useRef(onRunComplete);
+
+  useEffect(() => {
+    onRunCompleteRef.current = onRunComplete;
+  }, [onRunComplete]);
 
   useEffect(() => {
     setNodes((currentNodes) => {
@@ -1056,14 +1109,14 @@ function TaskExecutionCanvas({
           className: "edge-passed",
         })),
       );
-      onRunComplete();
+      onRunCompleteRef.current();
     }, executionOrder.length * 650 + 250);
 
     return () => {
       timers.forEach((timer) => window.clearTimeout(timer));
       window.clearTimeout(completeTimer);
     };
-  }, [onRunComplete, runSignal, setEdges, setNodes]);
+  }, [runSignal, setEdges, setNodes]);
 
   const onConnect = useCallback(
     (connection: Connection) => {
@@ -1149,26 +1202,40 @@ function Workspace({
   const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
   const [expandedComponentId, setExpandedComponentId] = useState<string | null>(null);
   const [taskInputCollapsed, setTaskInputCollapsed] = useState(true);
+  const [agentExecutionCollapsed, setAgentExecutionCollapsed] = useState(false);
   const [standardModalSide, setStandardModalSide] = useState<"input" | "output" | null>(null);
   const [selectedRuntimeStandards, setSelectedRuntimeStandards] = useState<string[]>([]);
   const [taskStandardNodes, setTaskStandardNodes] = useState<
     Array<{ id: string; side: "input" | "output"; dataTypes: string[] }>
   >([]);
-  const [runSignal] = useState(0);
+  const [runSignal, setRunSignal] = useState(0);
+  const [drawRequestId, setDrawRequestId] = useState(0);
   const [segmentationRequestId, setSegmentationRequestId] = useState(0);
   const [segmentationStatus, setSegmentationStatus] = useState<SegmentationStatus>("idle");
+  const [pendingSegmentationRun, setPendingSegmentationRun] = useState(false);
   const [openedResultTabs, setOpenedResultTabs] = useState<
     Array<{ id: string; label: string; type: string; layer?: boolean }>
   >([]);
+  const [currentVectorStatistics, setCurrentVectorStatistics] = useState<VectorStatistics | null>(null);
+  const [vectorStatisticsPage, setVectorStatisticsPage] = useState(1);
   const recentTasks = [
     {
       id: "YDJC-2026-0418",
       title: "耕地保护 / 用地监测",
       status: "待确认",
       progress: "已生成疑似变化图斑和人工审核依据",
-      agents: ["耕地任务解析", "数据调度", "模型调度", "计算执行", "图斑合规研判"],
+      agents: ["耕地任务解析", "数据调度", "遥感图像识别", "计算执行", "图斑核验与统计"],
       resources: ["近期遥感影像库", "耕地图斑库", "永久基本农田库"],
       updatedAt: "2026-07-03 09:42",
+    },
+    {
+      id: "GDTJ-2026-0108",
+      title: "耕地保护 / 耕地统计",
+      status: "待确认",
+      progress: "已完成耕地图斑汇总、面积统计和分区统计结果生成",
+      agents: ["统计任务解析", "数据调度", "遥感图像识别", "计算执行", "图斑核验与统计"],
+      resources: ["耕地图斑库", "行政区划库", "永久基本农田库", "面积核算模型"],
+      updatedAt: "2026-07-03 10:16",
     },
     {
       id: "YDJC-2026-0417",
@@ -1190,14 +1257,24 @@ function Workspace({
     },
   ];
   const selectedTask = recentTasks.find((task) => task.id === selectedTaskId) || recentTasks[0];
-  const taskResources = [
-    { type: "数据", name: "近期遥感影像库", status: "已调用" },
-    { type: "数据", name: "耕地图斑库", status: "已调用" },
-    { type: "数据", name: "永久基本农田库", status: "已调用" },
-    { type: "模型", name: "遥感变化检测模型", status: "已调用" },
-    { type: "模型", name: "空间叠加分析模型", status: "执行中" },
-    { type: "知识", name: "耕地保护政策法规库", status: "已引用" },
-  ];
+  const isCroplandStatisticsTask = selectedTask.id.startsWith("GDTJ");
+  const taskResources = isCroplandStatisticsTask
+    ? [
+        { type: "数据", name: "耕地图斑库", status: "已调用" },
+        { type: "数据", name: "行政区划库", status: "已调用" },
+        { type: "数据", name: "永久基本农田库", status: "已调用" },
+        { type: "模型", name: "面积核算模型", status: "已调用" },
+        { type: "模型", name: "分区汇总模型", status: "执行中" },
+        { type: "知识", name: "耕地统计口径规则库", status: "已引用" },
+      ]
+    : [
+        { type: "数据", name: "近期遥感影像库", status: "已调用" },
+        { type: "数据", name: "耕地图斑库", status: "已调用" },
+        { type: "数据", name: "永久基本农田库", status: "已调用" },
+        { type: "模型", name: "遥感变化检测模型", status: "已调用" },
+        { type: "模型", name: "空间叠加分析模型", status: "执行中" },
+        { type: "知识", name: "耕地保护政策法规库", status: "已引用" },
+      ];
   const [runHistory, setRunHistory] = useState([
     {
       id: "RUN-20260703-03",
@@ -1237,15 +1314,16 @@ function Workspace({
       outputs: [{ name: "数据资源调度方案", type: "JSON" }],
     },
     {
-      agent: "遥感变化监测调度智能体",
+      agent: "遥感图像识别智能体",
       inputs: [{ name: "任务 JSON", type: "JSON" }],
-      outputs: [{ name: "模型选择与参数方案", type: "JSON" }],
+      outputs: [{ name: "遥感图像识别方案", type: "JSON" }],
     },
     {
       agent: "用地监测计算执行智能体",
       inputs: [
         { name: "数据资源调度方案", type: "JSON" },
         { name: "模型选择与参数方案", type: "JSON" },
+        { name: "人工绘制或上传矢量图斑", type: "矢量", layer: true },
       ],
       outputs: [{ name: "疑似变化检测栅格", type: "栅格", layer: true }],
     },
@@ -1258,16 +1336,16 @@ function Workspace({
       ],
     },
     {
-      agent: "图斑合规研判智能体",
+      agent: "图斑核验与统计智能体",
       inputs: [
         { name: "规则依据文本", type: "文本" },
         { name: "候选变化图斑矢量", type: "矢量", layer: true },
         { name: "结构化规则依据", type: "JSON" },
       ],
       outputs: [
-        { name: "合规研判矢量结果", type: "矢量", layer: true },
-        { name: "风险等级与依据链", type: "JSON" },
-        { name: "人工审核建议", type: "文本" },
+        { name: "核验后图斑矢量结果", type: "矢量", layer: true },
+        { name: "图斑面积统计 JSON", type: "JSON" },
+        { name: "图斑面积统计表", type: "表格" },
       ],
     },
   ];
@@ -1276,6 +1354,145 @@ function Workspace({
     : undefined;
   const selectedAgentTemplate = selectedAgentRecord ? agentInternalTemplates[selectedAgentRecord.id] : undefined;
   const selectedResultTab = openedResultTabs.find((tab) => tab.id === activeTaskTab);
+  const activeVectorStatistics = currentVectorStatistics || fallbackVectorStatistics;
+  const vectorStatisticsPageSize = 6;
+  const vectorStatisticsTotalPages = Math.max(
+    1,
+    Math.ceil(activeVectorStatistics.features.length / vectorStatisticsPageSize),
+  );
+  const normalizedVectorStatisticsPage = Math.min(vectorStatisticsPage, vectorStatisticsTotalPages);
+  const pagedVectorStatisticRows = activeVectorStatistics.features.slice(
+    (normalizedVectorStatisticsPage - 1) * vectorStatisticsPageSize,
+    normalizedVectorStatisticsPage * vectorStatisticsPageSize,
+  );
+  const vectorStatisticsJson = JSON.stringify({
+    source: activeVectorStatistics.source,
+    generatedAt: activeVectorStatistics.generatedAt,
+    featureCount: activeVectorStatistics.featureCount,
+    totalAreaSquareMeters: activeVectorStatistics.totalAreaSquareMeters,
+    totalAreaMu: activeVectorStatistics.totalAreaMu,
+    totalAreaHectares: activeVectorStatistics.totalAreaHectares,
+    fields: activeVectorStatistics.fields,
+    features: activeVectorStatistics.features.map((feature) => ({
+      patchId: feature.patchId,
+      geometryType: feature.geometryType,
+      areaSquareMeters: feature.areaSquareMeters,
+      areaMu: feature.areaMu,
+      areaHectares: feature.areaHectares,
+      areaLabel: feature.areaLabel,
+      properties: feature.originalProperties,
+    })),
+  }, null, 2);
+  const maxVectorAreaMu = Math.max(...activeVectorStatistics.features.map((feature) => feature.areaMu), 1);
+  const vectorAreaAxisTicks = [1, 0.75, 0.5, 0.25, 0].map((ratio) =>
+    Number((maxVectorAreaMu * ratio).toFixed(1)),
+  );
+  useEffect(() => {
+    setVectorStatisticsPage(1);
+  }, [activeVectorStatistics.generatedAt]);
+  const renderVectorStatisticsTable = () => (
+    <div className="vector-statistics-preview">
+      <div className="vector-statistics-summary">
+        <span>来源：{activeVectorStatistics.source}</span>
+        <span>图斑数量：{activeVectorStatistics.featureCount}</span>
+        <span>总面积：{activeVectorStatistics.totalAreaMu} 亩</span>
+        <span>字段：{activeVectorStatistics.fields.join(" / ")}</span>
+      </div>
+      <div className="vector-area-chart" aria-label="图斑面积柱状图">
+        <header>
+          <strong>图斑面积统计</strong>
+          <span>单位：亩</span>
+        </header>
+        <div className="vector-area-chart-scroll">
+          <div className="vector-area-plot">
+            <div className="vector-area-y-axis">
+              {vectorAreaAxisTicks.map((tick) => (
+                <span key={tick}>{tick}</span>
+              ))}
+            </div>
+            <div className="vector-area-plot-body">
+              <div className="vector-area-grid-lines">
+                {vectorAreaAxisTicks.map((tick) => (
+                  <i key={tick} />
+                ))}
+              </div>
+              <div className="vector-area-bars">
+                {activeVectorStatistics.features.map((feature) => (
+                  <div className="vector-area-bar-column" key={feature.patchId}>
+                    <span>{feature.areaMu}</span>
+                    <div>
+                      <i style={{ height: `${Math.max(8, (feature.areaMu / maxVectorAreaMu) * 100)}%` }} />
+                    </div>
+                    <b>{feature.patchId}</b>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="vector-statistics-table-panel">
+        <div className="vector-statistics-table-head">
+          <strong>明细统计表</strong>
+          <span>
+            第 {normalizedVectorStatisticsPage} / {vectorStatisticsTotalPages} 页，每页 {vectorStatisticsPageSize} 条
+          </span>
+        </div>
+        <div className="vector-statistics-table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>图斑编号</th>
+                <th>几何类型</th>
+                <th>面积 m²</th>
+                <th>面积 亩</th>
+                <th>面积 公顷</th>
+                <th>地类</th>
+                <th>行政区</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pagedVectorStatisticRows.map((feature) => (
+                <tr key={feature.patchId}>
+                  <td>{feature.patchId}</td>
+                  <td>{feature.geometryType}</td>
+                  <td>{feature.areaSquareMeters}</td>
+                  <td>{feature.areaMu}</td>
+                  <td>{feature.areaHectares}</td>
+                  <td>{String(feature.originalProperties.landType || feature.originalProperties.land_type || "-")}</td>
+                  <td>{String(feature.originalProperties.district || feature.originalProperties.county_code || "-")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="vector-statistics-pagination">
+          <button
+            className="secondary-button"
+            disabled={normalizedVectorStatisticsPage === 1}
+            onClick={() => setVectorStatisticsPage((page) => Math.max(1, page - 1))}
+            type="button"
+          >
+            上一页
+          </button>
+          <span>
+            显示 {(normalizedVectorStatisticsPage - 1) * vectorStatisticsPageSize + 1}
+            -
+            {Math.min(normalizedVectorStatisticsPage * vectorStatisticsPageSize, activeVectorStatistics.features.length)}
+            / {activeVectorStatistics.features.length}
+          </span>
+          <button
+            className="secondary-button"
+            disabled={normalizedVectorStatisticsPage === vectorStatisticsTotalPages}
+            onClick={() => setVectorStatisticsPage((page) => Math.min(vectorStatisticsTotalPages, page + 1))}
+            type="button"
+          >
+            下一页
+          </button>
+        </div>
+      </div>
+    </div>
+  );
   const getTaskComponentParams = (component: AgentInternalComponent) => {
     if (component.resourceCategory === "llm") {
       return [
@@ -1367,11 +1584,7 @@ function Workspace({
     setSelectedRuntimeStandards([]);
   };
   const selectedInputStandardNode = taskStandardNodes.find((node) => node.side === "input");
-  const handleRunTask = () => {
-    setActiveTaskTab("space");
-    setSegmentationRequestId((current) => current + 1);
-  };
-  const handleRunComplete = useCallback(() => {
+  const appendCompletedRun = useCallback(() => {
     const now = new Date();
     const timeText = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
     setRunHistory((current) => {
@@ -1387,6 +1600,34 @@ function Workspace({
       return [newRun, ...current];
     });
   }, []);
+  const handleDrawTaskArea = () => {
+    setActiveTaskTab("space");
+    setPendingSegmentationRun(false);
+    setDrawRequestId((current) => current + 1);
+  };
+  const handleRunTask = () => {
+    setActiveTaskTab("space");
+    if (segmentationStatus !== "ready" && segmentationStatus !== "success") {
+      setDrawRequestId((current) => current + 1);
+      return;
+    }
+    setPendingSegmentationRun(true);
+    setRunSignal((current) => current + 1);
+  };
+  const handleRunComplete = useCallback(() => {
+    if (!pendingSegmentationRun) return;
+    setSegmentationRequestId((current) => current + 1);
+  }, [pendingSegmentationRun]);
+  const handleSegmentationStatusChange = useCallback((status: SegmentationStatus) => {
+    setSegmentationStatus(status);
+    if (status === "success" && pendingSegmentationRun) {
+      appendCompletedRun();
+      setPendingSegmentationRun(false);
+    }
+    if (status === "error") {
+      setPendingSegmentationRun(false);
+    }
+  }, [appendCompletedRun, pendingSegmentationRun]);
 
   if (view === "builder") {
     return (
@@ -1438,7 +1679,7 @@ function Workspace({
 
   if (view === "processing") {
     return (
-      <section className="task-processing-page">
+      <section className={agentExecutionCollapsed ? "task-processing-page execution-collapsed" : "task-processing-page"}>
         <div className="task-processing-heading">
           <div className="task-title-line">
             <span>{selectedTask.id}</span>
@@ -1458,12 +1699,13 @@ function Workspace({
           <aside className={taskInputCollapsed ? "task-side-panel task-input-panel collapsed" : "task-side-panel task-input-panel"}>
             {taskInputCollapsed ? (
               <button
+                aria-label="展开任务输入与资源"
                 className="collapsed-panel-button"
                 onClick={() => setTaskInputCollapsed(false)}
+                title="展开任务输入与资源"
                 type="button"
               >
-                <span>展开</span>
-                <b>任务输入与资源</b>
+                <span className="side-expand-icon" />
               </button>
             ) : null}
             {!taskInputCollapsed && selectedExecutionAgent ? (
@@ -1473,8 +1715,14 @@ function Workspace({
                     <strong>智能体参数</strong>
                     <span>本次任务内调整组件关联与运行参数。</span>
                   </div>
-                  <button className="text-button" onClick={() => setTaskInputCollapsed(true)} type="button">
-                    收起
+                  <button
+                    aria-label="收起任务输入与资源"
+                    className="panel-collapse-icon-button"
+                    onClick={() => setTaskInputCollapsed(true)}
+                    title="收起"
+                    type="button"
+                  >
+                    <span className="side-collapse-icon" />
                   </button>
                 </div>
                 <button className="secondary-button" onClick={() => setSelectedExecutionAgent(null)} type="button">
@@ -1533,8 +1781,14 @@ function Workspace({
                     <strong>任务输入与资源</strong>
                     <span>任务来源、输入数据包和已接入资源。</span>
                   </div>
-                  <button className="text-button" onClick={() => setTaskInputCollapsed(true)} type="button">
-                    收起
+                  <button
+                    aria-label="收起任务输入与资源"
+                    className="panel-collapse-icon-button"
+                    onClick={() => setTaskInputCollapsed(true)}
+                    title="收起"
+                    type="button"
+                  >
+                    <span className="side-collapse-icon" />
                   </button>
                 </div>
                 <div className="task-standard-input-editor">
@@ -1549,15 +1803,24 @@ function Workspace({
                           <textarea
                             defaultValue={
                               dataType === "JSON"
-                                ? '{\n  "region": "示范县重点监测区",\n  "period": "近30天",\n  "task": "疑似占用耕地图斑识别"\n}'
-                                : "请识别近期疑似占用耕地图斑并判断风险。"
+                                ? isCroplandStatisticsTask
+                                  ? '{\n  "region": "示范县重点监测区",\n  "statDimension": ["行政区", "地类", "永久基本农田"],\n  "task": "耕地面积统计与分区汇总"\n}'
+                                  : '{\n  "region": "示范县重点监测区",\n  "period": "近30天",\n  "task": "疑似占用耕地图斑识别"\n}'
+                                : ""
                             }
                           />
                         ) : (
-                          <label className="file-upload-control">
-                            <input type="file" />
-                            <span>上传{dataType}数据</span>
-                          </label>
+                          <div className="standard-input-action-row">
+                            <label className="file-upload-control standard-input-file-button">
+                              <input type="file" />
+                              <span>上传{dataType}数据</span>
+                            </label>
+                            {dataType === "矢量" ? (
+                              <button className="standard-input-file-button" onClick={handleDrawTaskArea} type="button">
+                                绘制
+                              </button>
+                            ) : null}
+                          </div>
                         )}
                       </article>
                     ))
@@ -1614,7 +1877,9 @@ function Workspace({
               {activeTaskTab === "space" || !selectedResultTab ? (
                 <div className="task-map-view">
                   <MapboxMap
-                    onSegmentationStatusChange={setSegmentationStatus}
+                    drawRequestId={drawRequestId}
+                    onSegmentationStatusChange={handleSegmentationStatusChange}
+                    onVectorStatisticsChange={setCurrentVectorStatistics}
                     selectionRequestId={segmentationRequestId}
                   />
                 </div>
@@ -1637,10 +1902,14 @@ function Workspace({
                       </div>
                       <MapboxMap />
                     </div>
+                  ) : selectedResultTab.type === "表格" && selectedResultTab.label.includes("统计") ? (
+                    renderVectorStatisticsTable()
                   ) : (
                     <pre className="result-text-preview">
 {selectedResultTab.type === "JSON"
-  ? '{\n  "riskLevel": "高",\n  "basis": ["遥感变化检测", "永久基本农田叠加", "审批范围匹配"],\n  "needHumanConfirm": true\n}'
+  ? selectedResultTab.label.includes("面积")
+    ? vectorStatisticsJson
+    : '{\n  "riskLevel": "高",\n  "basis": ["遥感变化检测", "永久基本农田叠加", "审批范围匹配"],\n  "needHumanConfirm": true\n}'
   : "该结果用于指导后续智能体执行与人工审核，包含规则依据、判断理由和处置建议。"}
                     </pre>
                   )}
@@ -1680,7 +1949,7 @@ function Workspace({
                         <button
                           className={`io-data-pill type-${getDataTypeClass(item.type)}`}
                           key={record.agent + item.name}
-                          onDoubleClick={() => openResultData(item)}
+                          onClick={() => openResultData(item)}
                           type="button"
                         >
                           {item.name}<em>{item.type}</em>
@@ -1693,7 +1962,7 @@ function Workspace({
                         <button
                           className={`io-data-pill type-${getDataTypeClass(item.type)}`}
                           key={record.agent + item.name}
-                          onDoubleClick={() => openResultData(item)}
+                          onClick={() => openResultData(item)}
                           type="button"
                         >
                           {item.name}<em>{item.type}</em><small>下载</small>
@@ -1737,11 +2006,15 @@ function Workspace({
           </aside>
         </div>
 
-        <section className="agent-execution-panel task-agent-canvas-panel">
+        <section className={agentExecutionCollapsed ? "agent-execution-panel task-agent-canvas-panel collapsed" : "agent-execution-panel task-agent-canvas-panel"}>
           <div className="agent-execution-head">
             <div>
               <strong>智能体执行区域</strong>
-              <span>双击智能体可在左侧调整本次任务参数；可拖动右下角调整高度。</span>
+              <span>
+                {agentExecutionCollapsed
+                  ? "执行区域已收起，上方任务输入、地图结果和运行结果区域已扩展。"
+                  : "双击智能体可在左侧调整本次任务参数。"}
+              </span>
             </div>
             <div className="execution-control-buttons">
               <button className="secondary-button" onClick={() => openStandardModal("input")} type="button">
@@ -1752,20 +2025,31 @@ function Workspace({
               </button>
               <button
                 className="primary-button"
-                disabled={segmentationStatus === "processing"}
+                disabled={segmentationStatus === "processing" || pendingSegmentationRun}
                 onClick={handleRunTask}
                 type="button"
               >
-                {segmentationStatus === "processing"
+                {pendingSegmentationRun
+                  ? "运行中"
+                  : segmentationStatus === "processing"
                   ? "识别中"
                   : segmentationStatus === "selecting"
-                    ? "框选中"
+                    ? "绘制中"
                     : "运行"}
               </button>
               <button className="secondary-button" type="button">按步调试</button>
               <button className="secondary-button" type="button">暂停</button>
               <button className="secondary-button danger-button" type="button">终止</button>
               <button className="text-button" onClick={() => setView("builder")} type="button">进入流程编辑</button>
+              <button
+                aria-label={agentExecutionCollapsed ? "展开执行区" : "收起执行区"}
+                className="execution-collapse-button"
+                onClick={() => setAgentExecutionCollapsed((current) => !current)}
+                title={agentExecutionCollapsed ? "展开执行区" : "收起执行区"}
+                type="button"
+              >
+                <span className={agentExecutionCollapsed ? "collapse-icon expand" : "collapse-icon collapse"} />
+              </button>
             </div>
           </div>
           <ReactFlowProvider>
@@ -1912,13 +2196,13 @@ const agentRecords: AgentRecord[] = [
   },
   {
     id: "AGT-MODEL-003",
-    name: "遥感变化监测调度智能体",
+    name: "遥感图像识别智能体",
     category: "模型调度智能体",
     role: "子智能体",
     scenario: "耕地保护 / 用地监测",
     inputType: "JSON",
     outputType: "JSON",
-    resourceScope: "遥感变化检测模型 / 地类识别模型 / 模型检索工具",
+    resourceScope: "遥感变化检测模型 / 地类识别模型 / 遥感影像识别服务",
     status: "调试中",
     updatedAt: "2026-06-25",
   },
@@ -1928,7 +2212,7 @@ const agentRecords: AgentRecord[] = [
     category: "计算执行智能体",
     role: "执行智能体",
     scenario: "耕地保护 / 用地监测",
-    inputType: "JSON",
+    inputType: "JSON / 矢量",
     outputType: "栅格",
     resourceScope: "千问 Qwen3-72B / 数据检索工具 / 当前图斑对象 / 模型执行工具",
     status: "调试中",
@@ -1948,13 +2232,13 @@ const agentRecords: AgentRecord[] = [
   },
   {
     id: "AGT-JUDGE-005",
-    name: "图斑合规研判智能体",
+    name: "图斑核验与统计智能体",
     category: "数据研判智能体",
     role: "子智能体",
     scenario: "耕地保护 / 用地监测",
     inputType: "矢量 / 文本 / JSON",
-    outputType: "矢量 / JSON / 文本",
-    resourceScope: "图斑对象 / 审批数据 / 规划边界 / 规则条款",
+    outputType: "矢量 / JSON / 表格",
+    resourceScope: "图斑对象 / 审批数据 / 规划边界 / 面积统计规则",
     status: "调试中",
     updatedAt: "2026-06-21",
   },
@@ -2044,24 +2328,25 @@ const agentInternalTemplates: Record<string, AgentInternalTemplate> = {
     logic: ["接收任务 JSON", "检索候选模型、能力约束和历史参数", "输出模型选择、参数和数据适配关系 JSON"],
   },
   "AGT-EXEC-006": {
-    summary: "接收调度 JSON，由大语言模型组织执行指令，调用数据检索工具获取当前图斑上下文，再交给模型执行工具输出栅格成果。",
-    inputs: ["JSON"],
+    summary: "接收调度 JSON 和矢量图斑输入，由大语言模型组织执行指令，调用数据检索工具获取当前图斑上下文，再交给模型执行工具输出栅格成果。",
+    inputs: ["JSON", "矢量"],
     outputs: ["栅格"],
     components: [
       { id: "llm", name: "千问 Qwen3-72B", category: "大语言模型", sourceOrg: "平台", inputType: "JSON", outputType: "JSON", description: "理解数据调度与模型调度方案，生成面向检索和执行工具的结构化执行指令。", resourceCategory: "llm", position: { x: 360, y: 250 } },
       { id: "tool-data-search", name: "数据检索工具", category: "工具", sourceOrg: "平台", inputType: "JSON", outputType: "JSON", description: "根据执行指令检索任务范围内的影像、图斑和业务数据服务。", resourceCategory: "tool", position: { x: 620, y: 40 } },
-      { id: "ctx-patch", name: "当前图斑对象", category: "上下文", sourceOrg: "任务", inputType: "JSON", outputType: "JSON", description: "承载当前任务中的图斑对象、空间范围、属性字段和上下文参数。", resourceCategory: "context", position: { x: 900, y: 40 } },
+      { id: "ctx-patch", name: "当前图斑对象", category: "上下文", sourceOrg: "任务", inputType: "JSON / 矢量", outputType: "JSON", description: "承载当前任务中的图斑对象、空间范围、属性字段和上下文参数。", resourceCategory: "context", position: { x: 900, y: 40 } },
       { id: "tool-model-run", name: "模型执行工具", category: "工具", sourceOrg: "平台", inputType: "JSON", outputType: "栅格", description: "根据执行指令和当前图斑上下文调用模型服务，输出疑似变化检测栅格。", resourceCategory: "tool", position: { x: 1060, y: 250 } },
     ],
     edges: [
       { source: "standard-input", target: "llm", label: "JSON" },
+      { source: "standard-input", target: "ctx-patch", label: "矢量" },
       { source: "llm", target: "tool-data-search", label: "JSON" },
       { source: "tool-data-search", target: "ctx-patch", label: "JSON" },
       { source: "ctx-patch", target: "tool-model-run", label: "JSON" },
       { source: "llm", target: "tool-model-run", label: "JSON" },
       { source: "tool-model-run", target: "standard-output", label: "栅格" },
     ],
-    logic: ["接收数据调度和模型调度 JSON", "由大语言模型生成结构化执行指令", "通过数据检索工具装配当前图斑上下文", "调用模型执行工具输出疑似变化检测栅格"],
+    logic: ["接收数据调度、模型调度 JSON 和矢量图斑输入", "由大语言模型生成结构化执行指令", "通过数据检索工具装配当前图斑上下文", "调用模型执行工具输出疑似变化检测栅格"],
   },
   "AGT-KNOW-004": {
     summary: "接收文本检索指令，结合历史案例库、历史研判经验和用地审批规则库，输出文本和 JSON 规则依据。",
@@ -3457,7 +3742,7 @@ function ResourceCenter({
       format: "GeoJSON / PostGIS",
       service: "空间查询服务",
       callCount: "312",
-      usedBy: ["用地监测数据调度智能体", "图斑合规研判智能体"],
+      usedBy: ["用地监测数据调度智能体", "图斑核验与统计智能体"],
       metadata: ["要素数：128,420", "几何类型：Polygon", "坐标系：CGCS2000", "更新频率：每日"],
       fields: ["patch_id", "land_type", "area", "county_code"],
     },
@@ -3474,7 +3759,7 @@ function ResourceCenter({
       format: "PostGIS",
       service: "边界叠加服务",
       callCount: "256",
-      usedBy: ["图斑合规研判智能体"],
+      usedBy: ["图斑核验与统计智能体"],
       metadata: ["空间范围：全省", "几何类型：Polygon", "版本：2026Q2", "安全等级：内部"],
       fields: ["basic_id", "protect_grade", "area", "approval_batch"],
     },
@@ -3491,7 +3776,7 @@ function ResourceCenter({
       format: "REST API",
       service: "变化检测推理服务",
       callCount: "184",
-      usedBy: ["遥感变化监测调度智能体", "用地监测计算执行智能体"],
+      usedBy: ["遥感图像识别智能体", "用地监测计算执行智能体"],
       metadata: ["输入：遥感影像", "输出：栅格掩膜", "阈值：0.75", "平均耗时：42s"],
       fields: ["image_url", "bbox", "confidence", "mask_url"],
     },
@@ -3508,7 +3793,7 @@ function ResourceCenter({
       format: "WPS / REST",
       service: "叠加分析服务",
       callCount: "396",
-      usedBy: ["图斑合规研判智能体"],
+      usedBy: ["图斑核验与统计智能体"],
       metadata: ["输入：矢量图层", "输出：叠加结果", "支持：相交/包含/缓冲", "平均耗时：8s"],
       fields: ["layer_a", "layer_b", "overlay_type", "result_layer"],
     },
@@ -3525,7 +3810,7 @@ function ResourceCenter({
       format: "知识库索引",
       service: "规则检索服务",
       callCount: "205",
-      usedBy: ["耕地规则研判智能体", "图斑合规研判智能体"],
+      usedBy: ["耕地规则研判智能体", "图斑核验与统计智能体"],
       metadata: ["文档数：412", "规则条款：2,186", "版本：v2026.06", "人工复核：进行中"],
       fields: ["policy_id", "title", "clause", "effective_date"],
     },
@@ -3542,7 +3827,7 @@ function ResourceCenter({
       format: "OpenAI Compatible API",
       service: "对话生成 / 工具调用 / 结构化输出",
       callCount: "682",
-      usedBy: ["耕地任务解析智能体", "耕地规则研判智能体", "图斑合规研判智能体"],
+      usedBy: ["耕地任务解析智能体", "耕地规则研判智能体", "图斑核验与统计智能体"],
       metadata: ["上下文：128K", "能力：文本推理/工具调用", "鉴权：API Key", "限流：120 RPM"],
       fields: ["base_url", "api_key", "model_name", "temperature", "max_tokens"],
     },
@@ -3585,7 +3870,7 @@ function ResourceCenter({
     ],
     logs: [
       ["2026-07-03 09:42", "用地监测数据调度智能体", "空间查询", "成功"],
-      ["2026-07-02 16:18", "图斑合规研判智能体", "叠加分析", "成功"],
+      ["2026-07-02 16:18", "图斑核验与统计智能体", "叠加分析", "成功"],
       ["2026-07-02 10:05", "人工审核工作台", "样本抽取", "成功"],
     ],
     semanticDescription:

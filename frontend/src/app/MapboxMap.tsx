@@ -4,11 +4,34 @@ import { PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "
 import type { FeatureCollection, Polygon } from "geojson";
 import type { Map as MapboxInstance } from "mapbox-gl";
 
-export type SegmentationStatus = "idle" | "selecting" | "processing" | "success" | "error";
+export type SegmentationStatus = "idle" | "selecting" | "ready" | "processing" | "success" | "error";
+
+export type VectorStatisticRow = {
+  patchId: string;
+  geometryType: string;
+  areaSquareMeters: number;
+  areaMu: number;
+  areaHectares: number;
+  areaLabel: string;
+  originalProperties: Record<string, unknown>;
+};
+
+export type VectorStatistics = {
+  source: string;
+  generatedAt: string;
+  featureCount: number;
+  totalAreaSquareMeters: number;
+  totalAreaMu: number;
+  totalAreaHectares: number;
+  fields: string[];
+  features: VectorStatisticRow[];
+};
 
 type MapboxMapProps = {
+  drawRequestId?: number;
   selectionRequestId?: number;
   onSegmentationStatusChange?: (status: SegmentationStatus) => void;
+  onVectorStatisticsChange?: (statistics: VectorStatistics | null) => void;
 };
 
 type SelectionRect = {
@@ -41,7 +64,21 @@ type GeographicBounds = {
   north: number;
 };
 
+type MapViewState = {
+  center: [number, number];
+  zoom: number;
+  bearing: number;
+  pitch: number;
+};
+
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") || "http://localhost:9002";
+const DEFAULT_MAP_VIEW: MapViewState = {
+  center: [119.706, 30.237],
+  zoom: 13.2,
+  bearing: 0,
+  pitch: 0,
+};
+let rememberedMapView: MapViewState = DEFAULT_MAP_VIEW;
 const MIN_SELECTION_SIZE = 32;
 const AOI_SOURCE_ID = "algorithm-aoi-selection";
 const AOI_FILL_LAYER_ID = "algorithm-aoi-selection-fill";
@@ -70,19 +107,12 @@ function normalizeRect(start: PointerPosition, end: PointerPosition): SelectionR
 function canvasToBlob(canvas: HTMLCanvasElement, type: string): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
-      if (blob) {
-        resolve(blob);
-      } else {
-        reject(new Error("地图影像截取失败"));
-      }
+      if (blob) resolve(blob);
+      else reject(new Error("地图影像截取失败"));
     }, type);
   });
 }
 
-/**
- * 按页面中的框选范围裁剪 Mapbox 画布。
- * 浏览器画布可能受设备像素比影响，因此必须先换算到实际位图尺寸，避免提交给模型的影像发生偏移。
- */
 async function cropMapCanvas(map: MapboxInstance, rect: SelectionRect): Promise<RasterCropResult> {
   const mapCanvas = map.getCanvas();
   const sourceBlob = await canvasToBlob(mapCanvas, "image/png");
@@ -111,6 +141,7 @@ async function cropMapCanvas(map: MapboxInstance, rect: SelectionRect): Promise<
     cropCanvas.height,
   );
   bitmap.close();
+
   return {
     blob: await canvasToBlob(cropCanvas, "image/png"),
     width: cropCanvas.width,
@@ -126,9 +157,6 @@ function asFeatureCollection(value: unknown): FeatureCollection | null {
     : null;
 }
 
-/**
- * 兼容 SAMGeo 直接返回 GeoJSON，或将结果包装在 geojson、result、data 字段中的响应格式。
- */
 function normalizeSamgeoGeoJson(value: unknown): FeatureCollection | null {
   const direct = asFeatureCollection(value);
   if (direct) return direct;
@@ -142,10 +170,6 @@ function normalizeSamgeoGeoJson(value: unknown): FeatureCollection | null {
   return null;
 }
 
-/**
- * 将 SAM3 基于裁剪影像的像素坐标递归转换为地图经纬度坐标。
- * 图像纵坐标向下递增，而纬度向北递增，因此纬度换算需要从 north 向 south 反向插值。
- */
 function transformPixelGeoJson(
   geoJson: FeatureCollection,
   bounds: GeographicBounds,
@@ -201,9 +225,26 @@ function createAoiFeature(bounds: GeographicBounds): FeatureCollection<Polygon> 
   };
 }
 
-/**
- * 使用局部等距近似和鞋带公式计算环面积，适用于当前地图框选产生的小范围地块。
- */
+function rectToGeographicBounds(map: MapboxInstance, rect: SelectionRect): GeographicBounds {
+  const northWest = map.unproject([rect.left, rect.top]);
+  const southEast = map.unproject([rect.left + rect.width, rect.top + rect.height]);
+  return {
+    west: northWest.lng,
+    north: northWest.lat,
+    east: southEast.lng,
+    south: southEast.lat,
+  };
+}
+
+function geographicBoundsToRect(map: MapboxInstance, bounds: GeographicBounds): SelectionRect {
+  const northWest = map.project([bounds.west, bounds.north]);
+  const southEast = map.project([bounds.east, bounds.south]);
+  return normalizeRect(
+    { x: northWest.x, y: northWest.y },
+    { x: southEast.x, y: southEast.y },
+  );
+}
+
 function ringAreaSquareMeters(ring: unknown) {
   if (!Array.isArray(ring) || ring.length < 4) return 0;
   const coordinates = ring.filter(
@@ -228,7 +269,6 @@ function ringAreaSquareMeters(ring: unknown) {
   return Math.abs(area) / 2;
 }
 
-/** 计算 Polygon 或 MultiPolygon 的净面积，内环按孔洞从外环面积中扣除。 */
 function geometryAreaSquareMeters(geometry: unknown) {
   const candidate = geometry as { type?: string; coordinates?: unknown } | null;
   if (candidate?.type === "Polygon" && Array.isArray(candidate.coordinates)) {
@@ -260,18 +300,60 @@ function formatAreaLabel(areaSquareMeters: number) {
     : `${Math.round(areaSquareMeters).toLocaleString()} m²`;
 }
 
-/** 将面积写入要素属性，供 Mapbox 符号图层直接渲染标签。 */
-function withAreaLabels(geoJson: FeatureCollection): FeatureCollection {
+function buildVectorStatistics(geoJson: FeatureCollection): VectorStatistics {
+  const features = geoJson.features.map((feature, index) => {
+    const areaSquareMeters = geometryAreaSquareMeters(feature.geometry);
+    return {
+      patchId: String(feature.properties?.patch_id || feature.properties?.id || `TB-${String(index + 1).padStart(3, "0")}`),
+      geometryType: feature.geometry?.type || "Unknown",
+      areaSquareMeters: Number(areaSquareMeters.toFixed(2)),
+      areaMu: Number((areaSquareMeters / 666.6667).toFixed(2)),
+      areaHectares: Number((areaSquareMeters / 10_000).toFixed(4)),
+      areaLabel: formatAreaLabel(areaSquareMeters),
+      originalProperties: { ...(feature.properties ?? {}) },
+    };
+  });
+  const fieldSet = new Set<string>([
+    "patchId",
+    "geometryType",
+    "areaSquareMeters",
+    "areaMu",
+    "areaHectares",
+    "areaLabel",
+  ]);
+  features.forEach((feature) => {
+    Object.keys(feature.originalProperties).forEach((key) => fieldSet.add(key));
+  });
+  const totalAreaSquareMeters = features.reduce((sum, feature) => sum + feature.areaSquareMeters, 0);
   return {
+    source: "核验后图斑矢量结果",
+    generatedAt: new Date().toISOString(),
+    featureCount: features.length,
+    totalAreaSquareMeters: Number(totalAreaSquareMeters.toFixed(2)),
+    totalAreaMu: Number((totalAreaSquareMeters / 666.6667).toFixed(2)),
+    totalAreaHectares: Number((totalAreaSquareMeters / 10_000).toFixed(4)),
+    fields: Array.from(fieldSet),
+    features,
+  };
+}
+
+function withAreaStatistics(geoJson: FeatureCollection): { geoJson: FeatureCollection; statistics: VectorStatistics } {
+  const statistics = buildVectorStatistics(geoJson);
+  const enrichedGeoJson = {
     ...geoJson,
-    features: geoJson.features.map((feature) => ({
+    features: geoJson.features.map((feature, index) => ({
       ...feature,
       properties: {
         ...(feature.properties ?? {}),
-        areaLabel: formatAreaLabel(geometryAreaSquareMeters(feature.geometry)),
+        patchId: statistics.features[index]?.patchId,
+        areaSquareMeters: statistics.features[index]?.areaSquareMeters,
+        areaMu: statistics.features[index]?.areaMu,
+        areaHectares: statistics.features[index]?.areaHectares,
+        areaLabel: statistics.features[index]?.areaLabel,
       },
     })),
   };
+  return { geoJson: enrichedGeoJson as FeatureCollection, statistics };
 }
 
 function projectAoiCorner(map: MapboxInstance, bounds: GeographicBounds): ScreenPoint {
@@ -279,7 +361,6 @@ function projectAoiCorner(map: MapboxInstance, bounds: GeographicBounds): Screen
   return { x: point.x, y: point.y };
 }
 
-/** 清理一次识别创建的全部数据源和图层，保证重复运行时不会残留旧结果。 */
 function clearCroplandContours(map: MapboxInstance) {
   if (map.getLayer(CROPLAND_AREA_LABEL_LAYER_ID)) map.removeLayer(CROPLAND_AREA_LABEL_LAYER_ID);
   if (map.getLayer(CROPLAND_LINE_LAYER_ID)) map.removeLayer(CROPLAND_LINE_LAYER_ID);
@@ -290,19 +371,13 @@ function clearCroplandContours(map: MapboxInstance) {
   if (map.getSource(AOI_SOURCE_ID)) map.removeSource(AOI_SOURCE_ID);
 }
 
-/** 地图样式发生重排后，将 AOI、识别面和面积标签恢复到最上层。 */
 function ensureResultLayersOnTop(map: MapboxInstance) {
   for (const layerId of RESULT_LAYER_IDS) {
     if (map.getLayer(layerId)) map.moveLayer(layerId);
   }
 }
 
-/** 将 AOI 边界、耕地轮廓和面积标签作为独立图层加入地图。 */
-function addCroplandContours(
-  map: MapboxInstance,
-  data: FeatureCollection,
-  bounds: GeographicBounds,
-) {
+function addAoiSelection(map: MapboxInstance, bounds: GeographicBounds) {
   clearCroplandContours(map);
   map.addSource(AOI_SOURCE_ID, {
     type: "geojson",
@@ -327,6 +402,15 @@ function addCroplandContours(
       "line-dasharray": [2, 2],
     },
   });
+  ensureResultLayersOnTop(map);
+}
+
+function addCroplandContours(
+  map: MapboxInstance,
+  data: FeatureCollection,
+  bounds: GeographicBounds,
+) {
+  addAoiSelection(map, bounds);
   map.addSource(CROPLAND_SOURCE_ID, { type: "geojson", data });
   map.addLayer({
     id: CROPLAND_FILL_LAYER_ID,
@@ -368,18 +452,22 @@ function addCroplandContours(
 }
 
 export default function MapboxMap({
+  drawRequestId = 0,
   selectionRequestId = 0,
   onSegmentationStatusChange,
+  onVectorStatisticsChange,
 }: MapboxMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapboxInstance | null>(null);
   const dragStartRef = useRef<PointerPosition | null>(null);
+  const lastDrawRequestRef = useRef(0);
   const lastSelectionRequestRef = useRef(0);
   const [isReady, setIsReady] = useState(false);
   const [mapError, setMapError] = useState("");
   const [status, setStatus] = useState<SegmentationStatus>("idle");
   const [statusMessage, setStatusMessage] = useState("");
   const [selectionRect, setSelectionRect] = useState<SelectionRect | null>(null);
+  const [selectedBounds, setSelectedBounds] = useState<GeographicBounds | null>(null);
   const [resultBounds, setResultBounds] = useState<GeographicBounds | null>(null);
   const [clearButtonPosition, setClearButtonPosition] = useState<ScreenPoint | null>(null);
   const token = process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN?.trim();
@@ -390,7 +478,6 @@ export default function MapboxMap({
     onSegmentationStatusChange?.(nextStatus);
   };
 
-  /** 初始化地图实例；preserveDrawingBuffer 用于后续读取当前底图画布并裁剪框选影像。 */
   useEffect(() => {
     if (!containerRef.current || !token || mapRef.current) return;
 
@@ -400,20 +487,36 @@ export default function MapboxMap({
       if (cancelled || !containerRef.current) return;
 
       mapboxgl.accessToken = token;
+      const initialView = rememberedMapView;
       const map = new mapboxgl.Map({
         container: containerRef.current,
         style: "mapbox://styles/mapbox/satellite-streets-v12",
-        center: [119.706, 30.237],
-        zoom: 13.2,
-        pitch: 0,
+        center: initialView.center,
+        zoom: initialView.zoom,
+        bearing: initialView.bearing,
+        pitch: initialView.pitch,
         attributionControl: false,
         preserveDrawingBuffer: true,
       });
       mapRef.current = map;
 
+      const rememberCurrentView = () => {
+        const center = map.getCenter();
+        rememberedMapView = {
+          center: [center.lng, center.lat],
+          zoom: map.getZoom(),
+          bearing: map.getBearing(),
+          pitch: map.getPitch(),
+        };
+      };
+
       map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), "top-right");
       map.addControl(new mapboxgl.ScaleControl({ maxWidth: 110, unit: "metric" }), "bottom-left");
       map.addControl(new mapboxgl.AttributionControl({ compact: true }), "bottom-right");
+      map.on("moveend", rememberCurrentView);
+      map.on("zoomend", rememberCurrentView);
+      map.on("rotateend", rememberCurrentView);
+      map.on("pitchend", rememberCurrentView);
 
       map.on("load", () => {
         if (!cancelled) setIsReady(true);
@@ -431,24 +534,113 @@ export default function MapboxMap({
 
     return () => {
       cancelled = true;
-      mapRef.current?.remove();
+      const map = mapRef.current;
+      if (map) {
+        const center = map.getCenter();
+        rememberedMapView = {
+          center: [center.lng, center.lat],
+          zoom: map.getZoom(),
+          bearing: map.getBearing(),
+          pitch: map.getPitch(),
+        };
+        map.remove();
+      }
       mapRef.current = null;
     };
   }, [token]);
 
-  /** 每次收到新的运行信号时清除上次结果，并进入一次新的地图框选流程。 */
   useEffect(() => {
-    if (!selectionRequestId || selectionRequestId === lastSelectionRequestRef.current || !isReady) return;
-    lastSelectionRequestRef.current = selectionRequestId;
+    const container = containerRef.current;
+    const map = mapRef.current;
+    if (!container || !map) return;
+
+    const resizeObserver = new ResizeObserver(() => {
+      map.resize();
+    });
+    resizeObserver.observe(container);
+    return () => {
+      resizeObserver.disconnect();
+    };
+  }, [isReady]);
+
+  useEffect(() => {
+    if (!drawRequestId || drawRequestId === lastDrawRequestRef.current || !isReady) return;
+    lastDrawRequestRef.current = drawRequestId;
     dragStartRef.current = null;
     setSelectionRect(null);
+    setSelectedBounds(null);
     if (mapRef.current) clearCroplandContours(mapRef.current);
     setResultBounds(null);
     setClearButtonPosition(null);
-    updateStatus("selecting", "请在地图上拖拽框选需要识别的区域");
-  }, [isReady, selectionRequestId]);
+    onVectorStatisticsChange?.(null);
+    updateStatus("selecting", "请在地图中框选本次用地监测范围");
+  }, [drawRequestId, isReady, onVectorStatisticsChange]);
 
-  /** AOI 固定在地理坐标上，地图移动或缩放时仅重新投影取消按钮的屏幕位置。 */
+  useEffect(() => {
+    if (!selectionRequestId || selectionRequestId === lastSelectionRequestRef.current || !isReady) return;
+    lastSelectionRequestRef.current = selectionRequestId;
+
+    if (!selectedBounds) {
+      updateStatus("error", "请先点击绘制并框选用地监测范围，再运行智能体系统。");
+      return;
+    }
+
+    const map = mapRef.current;
+    if (!map) return;
+    const rect = geographicBoundsToRect(map, selectedBounds);
+
+    if (rect.width < MIN_SELECTION_SIZE || rect.height < MIN_SELECTION_SIZE) {
+      updateStatus("error", "当前框选范围过小，请重新绘制。");
+      return;
+    }
+
+    updateStatus("processing", "智能体已跑通，正在调用识别模型并渲染结果...");
+
+    void (async () => {
+      try {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        const image = await cropMapCanvas(map, rect);
+        const formData = new FormData();
+        formData.append("image", image.blob, "map-selection.png");
+        formData.append("west", selectedBounds.west.toString());
+        formData.append("north", selectedBounds.north.toString());
+        formData.append("east", selectedBounds.east.toString());
+        formData.append("south", selectedBounds.south.toString());
+
+        const response = await fetch(`${API_BASE_URL}/api/v1/segmentations/cropland`, {
+          method: "POST",
+          body: formData,
+        });
+
+        if (!response.ok) {
+          const problem = await response.json().catch(() => null) as { detail?: string } | null;
+          throw new Error(problem?.detail || `识别请求失败（${response.status}）`);
+        }
+
+        const rawResult = await response.json() as unknown;
+        const pixelGeoJson = normalizeSamgeoGeoJson(rawResult);
+        if (!pixelGeoJson || pixelGeoJson.features.length === 0) {
+          throw new Error("框选区域内未识别到耕地，请调整范围后重试。");
+        }
+
+        const { geoJson: geographicGeoJson, statistics } = withAreaStatistics(
+          transformPixelGeoJson(pixelGeoJson, selectedBounds, image),
+        );
+        addCroplandContours(map, geographicGeoJson, selectedBounds);
+        onVectorStatisticsChange?.(statistics);
+        setResultBounds(selectedBounds);
+        setClearButtonPosition(projectAoiCorner(map, selectedBounds));
+        setSelectionRect(null);
+        updateStatus(
+          "success",
+          `识别完成，已在地图中渲染 ${geographicGeoJson.features.length} 个结果面。`,
+        );
+      } catch (error) {
+        updateStatus("error", error instanceof Error ? error.message : "耕地识别失败，请重试。");
+      }
+    })();
+  }, [isReady, onVectorStatisticsChange, selectedBounds, selectionRequestId]);
+
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !resultBounds) return;
@@ -488,7 +680,7 @@ export default function MapboxMap({
     setSelectionRect(normalizeRect(dragStartRef.current, getPointerPosition(event)));
   };
 
-  const handlePointerUp = async (event: ReactPointerEvent<HTMLDivElement>) => {
+  const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     const map = mapRef.current;
     const start = dragStartRef.current;
     if (!map || !start || status !== "selecting") return;
@@ -499,62 +691,17 @@ export default function MapboxMap({
 
     if (rect.width < MIN_SELECTION_SIZE || rect.height < MIN_SELECTION_SIZE) {
       setSelectionRect(null);
-      setStatusMessage("框选范围太小，请重新拖拽选择");
+      setStatusMessage("框选范围过小，请重新绘制。");
       return;
     }
 
+    const geographicBounds = rectToGeographicBounds(map, rect);
     setSelectionRect(rect);
-    updateStatus("processing", "正在调用 SAM3 识别耕地...");
-
-    try {
-      // 等待框选遮罩完成一次重绘，确保截图读取的是稳定的底图画布。
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      const image = await cropMapCanvas(map, rect);
-      const northWest = map.unproject([rect.left, rect.top]);
-      const southEast = map.unproject([rect.left + rect.width, rect.top + rect.height]);
-      const geographicBounds: GeographicBounds = {
-        west: northWest.lng,
-        north: northWest.lat,
-        east: southEast.lng,
-        south: southEast.lat,
-      };
-      const formData = new FormData();
-      formData.append("image", image.blob, "map-selection.png");
-      formData.append("west", geographicBounds.west.toString());
-      formData.append("north", geographicBounds.north.toString());
-      formData.append("east", geographicBounds.east.toString());
-      formData.append("south", geographicBounds.south.toString());
-
-      const response = await fetch(`${API_BASE_URL}/api/v1/segmentations/cropland`, {
-        method: "POST",
-        body: formData,
-      });
-
-      if (!response.ok) {
-        const problem = await response.json().catch(() => null) as { detail?: string } | null;
-        throw new Error(problem?.detail || `识别请求失败（${response.status}）`);
-      }
-
-      const rawResult = await response.json() as unknown;
-      const pixelGeoJson = normalizeSamgeoGeoJson(rawResult);
-      if (!pixelGeoJson || pixelGeoJson.features.length === 0) {
-        throw new Error("框选区域内未识别到耕地，请调整范围后重试");
-      }
-      const geographicGeoJson = withAreaLabels(
-        transformPixelGeoJson(pixelGeoJson, geographicBounds, image),
-      );
-      addCroplandContours(map, geographicGeoJson, geographicBounds);
-      setResultBounds(geographicBounds);
-      setClearButtonPosition(projectAoiCorner(map, geographicBounds));
-      setSelectionRect(null);
-      updateStatus(
-        "success",
-        `SAM3 耕地识别完成，已圈出 ${geographicGeoJson.features.length} 个区域`,
-      );
-    } catch (error) {
-      setSelectionRect(null);
-      updateStatus("error", error instanceof Error ? error.message : "耕地识别失败，请重试");
-    }
+    setSelectedBounds(geographicBounds);
+    setResultBounds(geographicBounds);
+    setClearButtonPosition(projectAoiCorner(map, geographicBounds));
+    addAoiSelection(map, geographicBounds);
+    updateStatus("ready", "框选范围已保留，点击运行后开始智能体执行与结果识别。");
   };
 
   const cancelSelection = (event: ReactPointerEvent<HTMLButtonElement>) => {
@@ -567,8 +714,11 @@ export default function MapboxMap({
   const clearMapResults = () => {
     const map = mapRef.current;
     if (map) clearCroplandContours(map);
+    setSelectionRect(null);
+    setSelectedBounds(null);
     setResultBounds(null);
     setClearButtonPosition(null);
+    onVectorStatisticsChange?.(null);
     updateStatus("idle");
   };
 
@@ -585,10 +735,10 @@ export default function MapboxMap({
             left: clearButtonPosition.x + 8,
             top: clearButtonPosition.y - 34,
           }}
-          title="清除框选和耕地识别结果"
+          title="清除框选和识别结果"
           type="button"
         >
-          取消
+          清除
         </button>
       ) : null}
       {status === "selecting" ? (
@@ -599,8 +749,8 @@ export default function MapboxMap({
           onPointerUp={handlePointerUp}
         >
           <div className="map-selection-prompt">
-            <strong>框选耕地识别范围</strong>
-            <span>按住鼠标左键拖拽，松开后自动识别</span>
+            <strong>绘制用地监测范围</strong>
+            <span>按住鼠标左键拖拽框选，松开后保留范围，不会立即运行。</span>
             <button onPointerDown={cancelSelection} type="button">取消</button>
           </div>
           {selectionRect ? (
