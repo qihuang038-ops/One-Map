@@ -18,10 +18,10 @@ import ReactFlow, {
   useNodesState,
   useReactFlow,
 } from "reactflow";
-import MapboxMap, { type SegmentationStatus, type VectorStatistics } from "./MapboxMap";
+import MapboxMap, { type SegmentationStatus, type VectorMapResult, type VectorStatistics } from "./MapboxMap";
 import "reactflow/dist/style.css";
 
-type ModuleKey = "workspace" | "resources" | "agents";
+type ModuleKey = "workspace" | "resources" | "agents" | "shared";
 type WorkspaceView = "home" | "templates" | "builder" | "processing";
 type AgentCenterMode = "list" | "create" | "edit";
 type ResourceSubView = "management" | "governance" | "sharing";
@@ -1189,11 +1189,14 @@ function TaskExecutionCanvas({
 function Workspace({
   onCreateAgent,
   onEditAgent,
+  view,
+  setView,
 }: {
   onCreateAgent: () => void;
   onEditAgent: (agent: FlowNodeData) => void;
+  view: WorkspaceView;
+  setView: (view: WorkspaceView) => void;
 }) {
-  const [view, setView] = useState<WorkspaceView>("home");
   const [selectedTaskId, setSelectedTaskId] = useState("YDJC-2026-0418");
   const [activeTaskTab, setActiveTaskTab] = useState("space");
   const [selectedExecutionAgent, setSelectedExecutionAgent] =
@@ -1216,8 +1219,13 @@ function Workspace({
   const [openedResultTabs, setOpenedResultTabs] = useState<
     Array<{ id: string; label: string; type: string; layer?: boolean }>
   >([]);
+  const [cachedVectorResult, setCachedVectorResult] = useState<VectorMapResult | null>(null);
   const [currentVectorStatistics, setCurrentVectorStatistics] = useState<VectorStatistics | null>(null);
   const [vectorStatisticsPage, setVectorStatisticsPage] = useState(1);
+  const [taskSearchKeyword, setTaskSearchKeyword] = useState("");
+  const [taskStatusFilter, setTaskStatusFilter] = useState("全部状态");
+  const [taskSceneFilter, setTaskSceneFilter] = useState("全部场景");
+  const [taskViewMode, setTaskViewMode] = useState<"card" | "list">("card");
   const recentTasks = [
     {
       id: "YDJC-2026-0418",
@@ -1227,6 +1235,7 @@ function Workspace({
       agents: ["耕地任务解析", "数据调度", "遥感图像识别", "计算执行", "图斑核验与统计"],
       resources: ["近期遥感影像库", "耕地图斑库", "永久基本农田库"],
       updatedAt: "2026-07-03 09:42",
+      coverImage: "/task-covers/land-monitoring.jpg",
     },
     {
       id: "GDTJ-2026-0108",
@@ -1236,6 +1245,7 @@ function Workspace({
       agents: ["统计任务解析", "数据调度", "遥感图像识别", "计算执行", "图斑核验与统计"],
       resources: ["耕地图斑库", "行政区划库", "永久基本农田库", "面积核算模型"],
       updatedAt: "2026-07-03 10:16",
+      coverImage: "/task-covers/cropland-statistics.jpg",
     },
     {
       id: "YDJC-2026-0417",
@@ -1245,6 +1255,7 @@ function Workspace({
       agents: ["数据调度", "模型调度", "规则研判", "合规研判"],
       resources: ["永久基本农田库", "建设用地审批库", "耕地保护政策法规库"],
       updatedAt: "2026-07-02 16:18",
+      coverImage: "/task-covers/farmland-change.jpg",
     },
     {
       id: "YDJC-2026-0416",
@@ -1254,8 +1265,24 @@ function Workspace({
       agents: ["任务理解", "模型调度", "数据研判"],
       resources: ["建设用地审批库", "规划边界库", "空间叠加分析模型"],
       updatedAt: "2026-07-02 10:05",
+      coverImage: "/task-covers/construction-land.jpeg",
     },
   ];
+  const taskStatusOptions = ["全部状态", ...Array.from(new Set(recentTasks.map((task) => task.status)))];
+  const taskSceneOptions = ["全部场景", ...Array.from(new Set(recentTasks.map((task) => task.title.split(" / ")[0] || task.title)))];
+  const filteredRecentTasks = recentTasks.filter((task) => {
+    const keyword = taskSearchKeyword.trim().toLowerCase();
+    const searchableText = [task.id, task.title, task.status, task.progress, ...task.agents, ...task.resources]
+      .join(" ")
+      .toLowerCase();
+    const taskScene = task.title.split(" / ")[0] || task.title;
+
+    return (
+      (!keyword || searchableText.includes(keyword)) &&
+      (taskStatusFilter === "全部状态" || task.status === taskStatusFilter) &&
+      (taskSceneFilter === "全部场景" || taskScene === taskSceneFilter)
+    );
+  });
   const selectedTask = recentTasks.find((task) => task.id === selectedTaskId) || recentTasks[0];
   const isCroplandStatisticsTask = selectedTask.id.startsWith("GDTJ");
   const taskResources = isCroplandStatisticsTask
@@ -1299,7 +1326,21 @@ function Workspace({
     },
   ]);
   const selectedRun = runHistory.find((run) => run.id === selectedRunId) || runHistory[0];
+  const selectedOutputStandardNode = taskStandardNodes.find((node) => node.side === "output");
+  const standardOutputTypes = selectedOutputStandardNode?.dataTypes.length ? selectedOutputStandardNode.dataTypes : ["矢量"];
+  const standardOutputItems = standardOutputTypes.map((type) => {
+    if (type === "矢量") return { name: "核验后图斑矢量结果", type, layer: true };
+    if (type === "JSON") return { name: "图斑面积统计 JSON", type };
+    if (type === "表格") return { name: "图斑面积统计表", type };
+    if (type === "栅格") return { name: "疑似变化检测栅格", type, layer: true };
+    return { name: `标准输出${type}结果`, type };
+  });
   const agentIoRecords = [
+    {
+      agent: "标准输出",
+      inputs: [],
+      outputs: standardOutputItems,
+    },
     {
       agent: "耕地任务解析智能体",
       inputs: [{ name: "自然语言任务指令", type: "文本" }],
@@ -1681,33 +1722,25 @@ function Workspace({
     return (
       <section className={agentExecutionCollapsed ? "task-processing-page execution-collapsed" : "task-processing-page"}>
         <div className="task-processing-heading">
+          <button
+            aria-label={taskInputCollapsed ? "展开任务输入与资源" : "收起任务输入与资源"}
+            className="task-input-heading-toggle"
+            onClick={() => setTaskInputCollapsed((current) => !current)}
+            title={taskInputCollapsed ? "展开任务输入与资源" : "收起任务输入与资源"}
+            type="button"
+          >
+            <span className={taskInputCollapsed ? "side-expand-icon" : "side-collapse-icon"} />
+          </button>
           <div className="task-title-line">
             <span>{selectedTask.id}</span>
             <h2>{selectedTask.title}</h2>
             <em>{selectedTask.status}</em>
             <p>{selectedTask.progress}</p>
           </div>
-          <div className="task-processing-actions">
-            <button className="secondary-button" onClick={() => setView("home")} type="button">
-              返回近期任务
-            </button>
-            <button className="primary-button" type="button">人工确认</button>
-          </div>
         </div>
 
         <div className={"task-processing-body " + (taskInputCollapsed ? "input-collapsed" : "")}>
           <aside className={taskInputCollapsed ? "task-side-panel task-input-panel collapsed" : "task-side-panel task-input-panel"}>
-            {taskInputCollapsed ? (
-              <button
-                aria-label="展开任务输入与资源"
-                className="collapsed-panel-button"
-                onClick={() => setTaskInputCollapsed(false)}
-                title="展开任务输入与资源"
-                type="button"
-              >
-                <span className="side-expand-icon" />
-              </button>
-            ) : null}
             {!taskInputCollapsed && selectedExecutionAgent ? (
               <>
                 <div className="task-panel-title with-action">
@@ -1715,15 +1748,6 @@ function Workspace({
                     <strong>智能体参数</strong>
                     <span>本次任务内调整组件关联与运行参数。</span>
                   </div>
-                  <button
-                    aria-label="收起任务输入与资源"
-                    className="panel-collapse-icon-button"
-                    onClick={() => setTaskInputCollapsed(true)}
-                    title="收起"
-                    type="button"
-                  >
-                    <span className="side-collapse-icon" />
-                  </button>
                 </div>
                 <button className="secondary-button" onClick={() => setSelectedExecutionAgent(null)} type="button">
                   返回任务输入
@@ -1781,15 +1805,6 @@ function Workspace({
                     <strong>任务输入与资源</strong>
                     <span>任务来源、输入数据包和已接入资源。</span>
                   </div>
-                  <button
-                    aria-label="收起任务输入与资源"
-                    className="panel-collapse-icon-button"
-                    onClick={() => setTaskInputCollapsed(true)}
-                    title="收起"
-                    type="button"
-                  >
-                    <span className="side-collapse-icon" />
-                  </button>
                 </div>
                 <div className="task-standard-input-editor">
                   {selectedInputStandardNode ? (
@@ -1877,8 +1892,10 @@ function Workspace({
               {activeTaskTab === "space" || !selectedResultTab ? (
                 <div className="task-map-view">
                   <MapboxMap
+                    cachedVectorResult={cachedVectorResult}
                     drawRequestId={drawRequestId}
                     onSegmentationStatusChange={handleSegmentationStatusChange}
+                    onVectorResultChange={setCachedVectorResult}
                     onVectorStatisticsChange={setCurrentVectorStatistics}
                     selectionRequestId={segmentationRequestId}
                   />
@@ -1900,7 +1917,11 @@ function Workspace({
                         </div>
                         <button className="secondary-button" type="button">下载数据</button>
                       </div>
-                      <MapboxMap />
+                      <MapboxMap
+                        cachedVectorResult={selectedResultTab.type === "矢量" ? cachedVectorResult : null}
+                        onVectorResultChange={setCachedVectorResult}
+                        onVectorStatisticsChange={setCurrentVectorStatistics}
+                      />
                     </div>
                   ) : selectedResultTab.type === "表格" && selectedResultTab.label.includes("统计") ? (
                     renderVectorStatisticsTable()
@@ -1939,35 +1960,35 @@ function Workspace({
               ) : null}
             </div>
             {expandedRunId ? (
-              <div className="agent-io-result-list standalone">
+              <div className="agent-io-tree-list">
                 {agentIoRecords.map((record) => (
-                  <section key={record.agent}>
-                    <strong>{record.agent}</strong>
-                    <div>
-                      <span>输入</span>
-                      {record.inputs.map((item) => (
-                        <button
-                          className={`io-data-pill type-${getDataTypeClass(item.type)}`}
-                          key={record.agent + item.name}
-                          onClick={() => openResultData(item)}
-                          type="button"
-                        >
-                          {item.name}<em>{item.type}</em>
-                        </button>
-                      ))}
+                  <section className="agent-io-tree" key={record.agent}>
+                    <div className="agent-tree-root">
+                      <strong>{record.agent}</strong>
                     </div>
-                    <div>
-                      <span>输出</span>
-                      {record.outputs.map((item) => (
-                        <button
-                          className={`io-data-pill type-${getDataTypeClass(item.type)}`}
-                          key={record.agent + item.name}
-                          onClick={() => openResultData(item)}
-                          type="button"
-                        >
-                          {item.name}<em>{item.type}</em><small>下载</small>
-                        </button>
-                      ))}
+                    <div className="agent-tree-branches">
+                      {[
+                        { label: "输出", items: record.outputs, output: true },
+                        { label: "输入", items: record.inputs, output: false },
+                      ]
+                        .filter((group) => group.items.length > 0)
+                        .map((group) => (
+                          <div className={group.output ? "agent-tree-group output" : "agent-tree-group"} key={record.agent + group.label}>
+                            <span>{group.label}</span>
+                            <div className="agent-tree-leaves">
+                              {group.items.map((item) => (
+                                <button
+                                  className={`io-data-pill tree-leaf type-${getDataTypeClass(item.type)}`}
+                                  key={record.agent + group.label + item.name}
+                                  onClick={() => openResultData(item)}
+                                  type="button"
+                                >
+                                  {item.name}<em>{item.type}</em>{group.output ? <small>下载</small> : null}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
                     </div>
                   </section>
                 ))}
@@ -2110,8 +2131,59 @@ function Workspace({
             新建任务
           </button>
         </div>
-        <div className="task-card-grid">
-          {recentTasks.map((task) => (
+        <div className="task-toolbar" aria-label="近期任务检索筛选工具">
+          <label className="task-search-box">
+            <input
+              onChange={(event) => setTaskSearchKeyword(event.target.value)}
+              placeholder="搜索任务编号、名称、智能体或资源"
+              type="search"
+              value={taskSearchKeyword}
+            />
+          </label>
+          <select
+            aria-label="按任务状态筛选"
+            onChange={(event) => setTaskStatusFilter(event.target.value)}
+            value={taskStatusFilter}
+          >
+            {taskStatusOptions.map((status) => (
+              <option key={status} value={status}>
+                {status}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="按业务场景筛选"
+            onChange={(event) => setTaskSceneFilter(event.target.value)}
+            value={taskSceneFilter}
+          >
+            {taskSceneOptions.map((scene) => (
+              <option key={scene} value={scene}>
+                {scene}
+              </option>
+            ))}
+          </select>
+          <div className="task-view-toggle" role="group" aria-label="视图切换">
+            <button
+              className={taskViewMode === "card" ? "active" : ""}
+              onClick={() => setTaskViewMode("card")}
+              type="button"
+            >
+              卡片
+            </button>
+            <button
+              className={taskViewMode === "list" ? "active" : ""}
+              onClick={() => setTaskViewMode("list")}
+              type="button"
+            >
+              列表
+            </button>
+          </div>
+        </div>
+        {filteredRecentTasks.length === 0 ? (
+          <div className="task-empty-state">暂无匹配任务</div>
+        ) : (
+        <div className={taskViewMode === "list" ? "task-card-grid list-view" : "task-card-grid"}>
+          {filteredRecentTasks.map((task) => (
             <button
               className="task-card"
               key={task.id}
@@ -2121,34 +2193,41 @@ function Workspace({
               }}
               type="button"
             >
-              <div className="task-card-head">
-                <span>
-                  <strong>{task.id}</strong>
-                  <small>{task.updatedAt}</small>
-                </span>
-                <em className={"task-status status-" + task.status}>{task.status}</em>
-              </div>
-              <h4>{task.title}</h4>
-              <p>{task.progress}</p>
-              <div className="task-card-section">
-                <b>智能体</b>
-                <div className="task-chip-list agent-chips">
-                  {task.agents.map((agent) => (
-                    <span key={agent}>{agent}</span>
-                  ))}
+              <div
+                className="task-card-cover"
+                style={{ backgroundImage: `url("${task.coverImage}")` }}
+              />
+              <div className="task-card-info">
+                <div className="task-card-head">
+                  <span>
+                    <strong>{task.id}</strong>
+                    <small>{task.updatedAt}</small>
+                  </span>
+                  <em className={"task-status status-" + task.status}>{task.status}</em>
                 </div>
-              </div>
-              <div className="task-card-section">
-                <b>资源</b>
-                <div className="task-chip-list resource-chips">
-                  {task.resources.map((resource) => (
-                    <span key={resource}>{resource}</span>
-                  ))}
+                <h4>{task.title}</h4>
+                <p>{task.progress}</p>
+                <div className="task-card-section">
+                  <b>智能体</b>
+                  <div className="task-chip-list agent-chips">
+                    {task.agents.map((agent) => (
+                      <span key={agent}>{agent}</span>
+                    ))}
+                  </div>
+                </div>
+                <div className="task-card-section">
+                  <b>资源</b>
+                  <div className="task-chip-list resource-chips">
+                    {task.resources.map((resource) => (
+                      <span key={resource}>{resource}</span>
+                    ))}
+                  </div>
                 </div>
               </div>
             </button>
           ))}
         </div>
+        )}
       </section>
   );
 }
@@ -2185,7 +2264,7 @@ const agentRecords: AgentRecord[] = [
   {
     id: "AGT-DATA-002",
     name: "用地监测数据调度智能体",
-    category: "数据调度智能体",
+    category: "资源调度智能体",
     role: "子智能体",
     scenario: "耕地保护 / 用地监测",
     inputType: "JSON",
@@ -2197,7 +2276,7 @@ const agentRecords: AgentRecord[] = [
   {
     id: "AGT-MODEL-003",
     name: "遥感图像识别智能体",
-    category: "模型调度智能体",
+    category: "资源调度智能体",
     role: "子智能体",
     scenario: "耕地保护 / 用地监测",
     inputType: "JSON",
@@ -2221,7 +2300,7 @@ const agentRecords: AgentRecord[] = [
   {
     id: "AGT-KNOW-004",
     name: "耕地规则研判智能体",
-    category: "知识调度智能体",
+    category: "资源调度智能体",
     role: "子智能体",
     scenario: "耕地保护",
     inputType: "文本",
@@ -2233,7 +2312,7 @@ const agentRecords: AgentRecord[] = [
   {
     id: "AGT-JUDGE-005",
     name: "图斑核验与统计智能体",
-    category: "数据研判智能体",
+    category: "结果输出智能体",
     role: "子智能体",
     scenario: "耕地保护 / 用地监测",
     inputType: "矢量 / 文本 / JSON",
@@ -2243,6 +2322,20 @@ const agentRecords: AgentRecord[] = [
     updatedAt: "2026-06-21",
   },
 ];
+
+function getAgentCategoryBackground(category: string) {
+  if (category.includes("任务理解")) return "/agent-icons/task-understanding-clean.png";
+  if (category.includes("计算执行")) return "/agent-icons/compute-execution-clean.png";
+  if (category.includes("结果输出") || category.includes("数据研判")) return "/agent-icons/result-output-clean.png";
+  return "/agent-icons/resource-dispatch-clean.png";
+}
+
+function getAgentCategoryClass(category: string) {
+  if (category.includes("任务理解")) return "agent-type-understanding";
+  if (category.includes("计算执行")) return "agent-type-execution";
+  if (category.includes("结果输出") || category.includes("数据研判")) return "agent-type-result";
+  return "agent-type-dispatch";
+}
 
 type AgentInternalComponent = {
   id: string;
@@ -3420,13 +3513,14 @@ function AgentInternalStructure({
 function AgentCenter({
   navigation,
   onBackToWorkspace,
+  view,
+  setView,
 }: {
   navigation: AgentNavigationState;
   onBackToWorkspace: () => void;
+  view: AgentCenterView;
+  setView: (view: AgentCenterView) => void;
 }) {
-  const [view, setView] = useState<AgentCenterView>(
-    navigation.mode === "list" ? "list" : navigation.mode === "create" ? "create-options" : "blank-builder",
-  );
   const [showBlankMeta, setShowBlankMeta] = useState(false);
   const [metaStep, setMetaStep] = useState(0);
   const [selectedInputStandards, setSelectedInputStandards] = useState<string[]>(
@@ -3626,7 +3720,12 @@ function AgentCenter({
           const inputPorts = splitDataPorts(agent.inputType);
           const outputPorts = splitDataPorts(agent.outputType);
           return (
-            <article className="agent-list-card" key={agent.id}>
+            <article className={`agent-list-card ${getAgentCategoryClass(agent.category)}`} key={agent.id}>
+              <span
+                aria-hidden="true"
+                className="agent-list-bg-art"
+                style={{ backgroundImage: `url("${getAgentCategoryBackground(agent.category)}")` }}
+              />
               <div className="agent-card-actions">
                 <button type="button">查看文档</button>
                 <button
@@ -3675,9 +3774,15 @@ function AgentCenter({
 function ResourceCenter({
   resourceSubView,
   userRole,
+  sharedSelectionMode = false,
+  onFinishSharedSelection,
+  onOpenResourceManagement,
 }: {
   resourceSubView: ResourceSubView;
   userRole: UserRole;
+  sharedSelectionMode?: boolean;
+  onFinishSharedSelection?: () => void;
+  onOpenResourceManagement?: () => void;
 }) {
   const resourceSummary = [
     ["资源总量", "4,462", "数据 4,286 / 模型 126 / 知识 38 / 大模型 12"],
@@ -3728,6 +3833,7 @@ function ResourceCenter({
       usedBy: ["用地监测数据调度智能体", "用地监测计算执行智能体"],
       metadata: ["空间范围：全省", "时相：近30天", "分辨率：0.8m-2m", "坐标系：CGCS2000"],
       fields: ["scene_id", "capture_time", "cloud_cover", "resolution"],
+      coverImage: "/resource-covers/data-resource-1.png",
     },
     {
       id: "res-patch-002",
@@ -3745,6 +3851,7 @@ function ResourceCenter({
       usedBy: ["用地监测数据调度智能体", "图斑核验与统计智能体"],
       metadata: ["要素数：128,420", "几何类型：Polygon", "坐标系：CGCS2000", "更新频率：每日"],
       fields: ["patch_id", "land_type", "area", "county_code"],
+      coverImage: "/resource-covers/data-resource-2.png",
     },
     {
       id: "res-basic-003",
@@ -3762,6 +3869,7 @@ function ResourceCenter({
       usedBy: ["图斑核验与统计智能体"],
       metadata: ["空间范围：全省", "几何类型：Polygon", "版本：2026Q2", "安全等级：内部"],
       fields: ["basic_id", "protect_grade", "area", "approval_batch"],
+      coverImage: "/resource-covers/data-resource-3.png",
     },
     {
       id: "res-model-004",
@@ -3837,6 +3945,8 @@ function ResourceCenter({
   const [viewMode, setViewMode] = useState<"list" | "grid">("grid");
   const [serviceResourceId, setServiceResourceId] = useState<string | null>(null);
   const [resourceView, setResourceView] = useState<"manager" | "upload">("manager");
+  const [resourceSelectionMode, setResourceSelectionMode] = useState(sharedSelectionMode);
+  const [selectedSharedResourceIds, setSelectedSharedResourceIds] = useState<string[]>([]);
   const [sharingKeyword, setSharingKeyword] = useState("");
   const [sharingStatusFilter, setSharingStatusFilter] = useState("全部状态");
   const [selectedProvinceResourceName, setSelectedProvinceResourceName] = useState("南京市变化识别模型");
@@ -3845,15 +3955,65 @@ function ResourceCenter({
   const [provinceReviewStatusOverrides, setProvinceReviewStatusOverrides] = useState<Record<string, string>>({});
   const [provinceReviewFeedback, setProvinceReviewFeedback] = useState("请补充资源适用范围、样例请求数据和失败场景说明。");
   const [cityLibraryMode, setCityLibraryMode] = useState<"mine" | "platform">("mine");
+  const [selectedCityResourceCategory, setSelectedCityResourceCategory] = useState("数据");
+  const [cityUploadChoiceOpen, setCityUploadChoiceOpen] = useState(false);
+  const [cityResourceMenuOpen, setCityResourceMenuOpen] = useState<string | null>(null);
+  const [hiddenCityResourceNames, setHiddenCityResourceNames] = useState<string[]>([]);
+  const [duplicatedCityResources, setDuplicatedCityResources] = useState<
+    Array<{
+      name: string;
+      category: string;
+      type: string;
+      source: string;
+      status: string;
+      updated: string;
+      desc: string;
+      domain: string;
+      coverImage?: string;
+    }>
+  >([]);
   const [cityUploadModalOpen, setCityUploadModalOpen] = useState(false);
   const [connectivityState, setConnectivityState] = useState<"idle" | "testing" | "passed">("idle");
+  const [uploadStep, setUploadStep] = useState(0);
+  const [governanceTab, setGovernanceTab] = useState<"tasks" | "rules">("tasks");
+  const [selectedGovernanceTask, setSelectedGovernanceTask] = useState("近期遥感影像库");
+  const [extraGovernanceTasks, setExtraGovernanceTasks] = useState<string[][]>([]);
+  const [governanceTaskModalOpen, setGovernanceTaskModalOpen] = useState(false);
+  const [governanceTaskStep, setGovernanceTaskStep] = useState(0);
+  const [newGovernanceResourceId, setNewGovernanceResourceId] = useState("res-patch-002");
+  const [newGovernancePackage, setNewGovernancePackage] = useState("数据治理规则包");
+  const [apiTestParams, setApiTestParams] = useState([
+    { id: "bbox", name: "bbox", value: "116.20,39.72,116.58,40.06", type: "string", desc: "空间范围" },
+    { id: "timeRange", name: "timeRange", value: "last_30_days", type: "string", desc: "时间范围" },
+    { id: "cloudCoverMax", name: "cloudCoverMax", value: "20", type: "number", desc: "最大云量" },
+    { id: "limit", name: "limit", value: "24", type: "number", desc: "返回数量" },
+  ]);
   const [uploadFields, setUploadFields] = useState([
     { id: "scene_id", name: "scene_id", type: "文本", desc: "影像场景编号", required: "必填", system: true },
     { id: "capture_time", name: "capture_time", type: "时间", desc: "影像采集时间", required: "必填", system: true },
     { id: "bbox", name: "bbox", type: "空间范围", desc: "服务覆盖范围", required: "选填", system: false },
     { id: "cloud_cover", name: "cloud_cover", type: "数值", desc: "云量比例", required: "选填", system: false },
   ]);
+  const resourceLibraryPanelRef = useRef<HTMLElement | null>(null);
   const filteredResources = managedResources.filter((item) => item.domain === activeDomain);
+  useEffect(() => {
+    if (sharedSelectionMode) {
+      setResourceSelectionMode(true);
+      setResourceView("manager");
+    }
+  }, [sharedSelectionMode]);
+  useEffect(() => {
+    if (!resourceSelectionMode) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && resourceLibraryPanelRef.current?.contains(target)) return;
+      setResourceSelectionMode(false);
+      setSelectedSharedResourceIds([]);
+      onFinishSharedSelection?.();
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    return () => document.removeEventListener("mousedown", handlePointerDown);
+  }, [onFinishSharedSelection, resourceSelectionMode]);
   const selectedResource =
     managedResources.find((item) => item.id === selectedResourceId && item.domain === activeDomain) ||
     filteredResources[0] ||
@@ -3936,10 +4096,41 @@ function ResourceCenter({
     ["治理任务", "24", "12 个自动处理中，8 个待人工确认"],
   ];
   const governanceTasks = [
-    ["近期遥感影像库", "时相完整性校验", "自动治理中", "时间维度"],
-    ["耕地图斑库", "字段语义归并", "待人工确认", "属性维度"],
-    ["永久基本农田库", "空间拓扑检查", "已完成", "空间维度"],
-    ["耕地保护政策法规库", "规则条款结构化", "待复核", "知识维度"],
+    ["近期遥感影像库", "数据", "时相完整性校验", "自动治理中", "时间维度"],
+    ["遥感变化检测模型", "模型", "模型服务契约校验", "待人工确认", "接口维度"],
+    ["耕地保护政策法规库", "知识", "规则条款结构化", "已完成", "知识维度"],
+    ["永久基本农田库", "数据", "空间拓扑检查", "待复核", "空间维度"],
+    ...extraGovernanceTasks,
+  ];
+  const governanceRules = [
+    ["空间基准统一规则", "数据资源", "坐标系、投影和空间范围标准化", "启用"],
+    ["字段语义映射规则", "数据/模型", "字段别名、字段含义和标准字段映射", "启用"],
+    ["服务联通质量规则", "全类型资源", "响应时延、鉴权状态、返回结构完整性", "启用"],
+    ["知识条款结构化规则", "知识资源", "政策条款、适用条件和引用来源结构化", "编辑中"],
+    ["模型输入输出校验规则", "模型资源", "输入输出类型、样例参数和服务契约校验", "启用"],
+  ];
+  const governanceRulePackages = [
+    {
+      name: "数据治理规则包",
+      type: "数据治理",
+      count: "18 条规则",
+      desc: "面向数据库、空间数据服务和遥感影像服务，完成字段标准化、空间基准统一、时相完整性和质量校验。",
+      rules: ["字段语义映射", "空间基准统一", "时相完整性校验", "数据服务联通校验"],
+    },
+    {
+      name: "模型治理规则包",
+      type: "模型治理",
+      count: "12 条规则",
+      desc: "面向专业模型、GIS 模型和模型 API，统一模型服务契约、输入输出标准、版本说明和调用稳定性要求。",
+      rules: ["输入输出契约校验", "模型版本治理", "服务响应校验", "样例请求校验"],
+    },
+    {
+      name: "知识治理规则包",
+      type: "知识治理",
+      count: "15 条规则",
+      desc: "面向政策法规、审批规则和历史案例，完成条款结构化、语义标签归并、依据来源绑定和可检索片段生成。",
+      rules: ["条款结构化", "语义标签归并", "依据来源绑定", "知识片段生成"],
+    },
   ];
   const collaborationGroups = [
     {
@@ -4001,6 +4192,7 @@ function ResourceCenter({
   ];
 
   if (resourceView === "upload") {
+    const uploadSteps = ["基础信息", "服务接口", "字段与元数据", "联通测试"];
     const testSteps = [
       ["接口可访问", "服务地址响应正常，平均延迟 126ms"],
       ["鉴权通过", "Token 校验通过，具备资源读取权限"],
@@ -4014,21 +4206,58 @@ function ResourceCenter({
           <div>
             <span>资源接入</span>
             <h2>登记外部资源服务</h2>
-            <p>平台不直接保存原始数据或模型文件，只登记可调用服务、字段说明、元数据和测试结果，供智能体按权限调用。</p>
           </div>
           <button className="secondary-button" onClick={() => setResourceView("manager")} type="button">
             返回资源中心
           </button>
         </section>
 
-        <section className="resource-upload-layout">
-          <div className="resource-upload-main">
+        <section className="resource-upload-step-layout">
+          <div className="resource-upload-stepper">
+            {uploadSteps.map((step, index) => (
+              <button
+                className={uploadStep === index ? "active" : uploadStep > index ? "completed" : ""}
+                key={step}
+                onClick={() => setUploadStep(index)}
+                type="button"
+              >
+                <span>{index + 1}</span>
+                <b>{step}</b>
+              </button>
+            ))}
+          </div>
+
+          <div className="resource-upload-step-content">
+            {uploadStep === 0 ? (
             <article className="resource-upload-card">
               <div className="resource-upload-title">
                 <strong>基础信息</strong>
                 <span>定义资源如何进入资源目录。</span>
               </div>
               <div className="resource-form-grid">
+                <div className="resource-cover-picker full-row">
+                  <div>
+                    <strong>资源封面</strong>
+                    <span>选择一个用于资源目录展示的封面样式。</span>
+                  </div>
+                  <div className="resource-cover-options">
+                    {[
+                      ["/resource-covers/data-resource-1.png", "遥感影像"],
+                      ["/resource-covers/data-resource-2.png", "耕地图斑"],
+                      ["/resource-covers/data-resource-3.png", "农田底图"],
+                    ].map(([image, label], index) => (
+                      <button className={index === 0 ? "active" : ""} key={image} type="button">
+                        <span style={{ backgroundImage: `url("${image}")` }} />
+                        <b>{label}</b>
+                      </button>
+                    ))}
+                    <label className="resource-cover-upload">
+                      <input type="file" />
+                      <span>+</span>
+                      <b>自定义上传</b>
+                    </label>
+                  </div>
+                </div>
                 <label>
                   资源名称
                   <input defaultValue="近期遥感影像服务" />
@@ -4063,9 +4292,15 @@ function ResourceCenter({
                     <option>模拟数据</option>
                   </select>
                 </label>
+                <label className="full-row">
+                  资源描述
+                  <textarea defaultValue="提供近 30 天遥感影像调用能力，用于疑似变化发现、耕地图斑核查和后续智能体研判。" />
+                </label>
               </div>
             </article>
+            ) : null}
 
+            {uploadStep === 1 ? (
             <article className="resource-upload-card">
               <div className="resource-upload-title">
                 <strong>服务接口</strong>
@@ -4112,7 +4347,9 @@ function ResourceCenter({
                 </label>
               </div>
             </article>
+            ) : null}
 
+            {uploadStep === 2 ? (
             <article className="resource-upload-card">
               <div className="resource-upload-title">
                 <div>
@@ -4191,33 +4428,144 @@ function ResourceCenter({
                 </label>
               </div>
             </article>
+            ) : null}
+
+            {uploadStep === 3 ? (
+          <article className="resource-test-panel resource-upload-test-step">
+            <div className="api-test-shell">
+              <section className="api-test-request-bar">
+                <select defaultValue="POST" aria-label="请求方法">
+                  <option>GET</option>
+                  <option>POST</option>
+                  <option>PUT</option>
+                  <option>DELETE</option>
+                </select>
+                <input defaultValue="https://service.example.gov.cn/ngis/image/recent" aria-label="请求地址" />
+                <button
+                  className="primary-button"
+                  onClick={() => {
+                    setConnectivityState("testing");
+                    window.setTimeout(() => setConnectivityState("passed"), 600);
+                  }}
+                  type="button"
+                >
+                  发送
+                </button>
+                <button className="secondary-button" type="button">保存用例</button>
+              </section>
+
+              <section className="api-test-tabs">
+                {["Params", "Body", "Headers", "Auth", "设置"].map((item, index) => (
+                  <button className={index === 1 ? "active" : ""} key={item} type="button">
+                    {item}{item === "Body" ? " 4" : ""}
+                  </button>
+                ))}
+              </section>
+
+              <section className="api-test-body">
+                <div className="api-body-format-tabs">
+                  {["none", "form-data", "JSON", "Text", "Binary"].map((item, index) => (
+                    <button className={index === 1 ? "active" : ""} key={item} type="button">{item}</button>
+                  ))}
+                </div>
+                <div className="api-param-table">
+                  <div className="api-param-row header">
+                    <span>参数名</span>
+                    <span>参数值</span>
+                    <span>类型</span>
+                    <span>说明</span>
+                  </div>
+                  {apiTestParams.map((param) => (
+                    <div className="api-param-row" key={param.id}>
+                      <input defaultValue={param.name} />
+                      <input defaultValue={param.value} />
+                      <select
+                        className={"api-param-type type-" + param.type}
+                        defaultValue={param.type}
+                        onChange={(event) =>
+                          setApiTestParams((current) =>
+                            current.map((item) =>
+                              item.id === param.id ? { ...item, type: event.target.value } : item,
+                            ),
+                          )
+                        }
+                      >
+                        <option>string</option>
+                        <option>number</option>
+                        <option>file</option>
+                        <option>boolean</option>
+                      </select>
+                      <input defaultValue={param.desc} />
+                    </div>
+                  ))}
+                  <button
+                    className="api-param-row add-row"
+                    onClick={() =>
+                      setApiTestParams((current) => [
+                        ...current,
+                        {
+                          id: "custom_param_" + (current.length + 1),
+                          name: "custom_param_" + (current.length + 1),
+                          value: "",
+                          type: "string",
+                          desc: "新增参数说明",
+                        },
+                      ])
+                    }
+                    type="button"
+                  >
+                    <span>添加参数</span>
+                  </button>
+                </div>
+              </section>
+
+              <section className="api-response-layout">
+                <div className="api-response-panel">
+                  <div className="api-response-head">
+                    <strong>返回响应</strong>
+                    <span className={connectivityState === "passed" ? "success" : ""}>
+                      {connectivityState === "passed" ? "成功 200" : connectivityState === "testing" ? "请求中" : "未发送"}
+                    </span>
+                  </div>
+                  {connectivityState === "idle" ? (
+                    <div className="api-response-empty">
+                      <b>点击“发送”获取返回结果</b>
+                      <span>接口返回体、状态码和解析结果会展示在这里。</span>
+                    </div>
+                  ) : (
+                    <pre>
+{connectivityState === "passed"
+  ? '{\n  "status": "success",\n  "records": 24,\n  "service_delay_ms": 126,\n  "sample_scene": "RS-20260703-018"\n}'
+  : '{\n  "status": "requesting",\n  "message": "正在等待服务响应"\n}'}
+                    </pre>
+                  )}
+                </div>
+                <div className="connectivity-step-list test-metric-list">
+                  {testSteps.map(([title, desc]) => (
+                    <div className={connectivityState === "passed" ? "passed" : connectivityState === "testing" ? "testing" : ""} key={title}>
+                      <span>{connectivityState === "passed" ? "确认" : connectivityState === "testing" ? "检查中" : "待确认"}</span>
+                      <b>{title}</b>
+                      <p>{desc}</p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </div>
+          </article>
+            ) : null}
           </div>
 
-          <aside className="resource-test-panel">
-            <div className="resource-upload-title">
-              <strong>联通测试</strong>
-              <span>提交资源前，验证平台能否稳定调用该服务。</span>
-            </div>
-            <div className={"connectivity-status status-" + connectivityState}>
-              <b>{connectivityState === "passed" ? "测试通过" : connectivityState === "testing" ? "测试中" : "未测试"}</b>
-              <span>
-                {connectivityState === "passed"
-                  ? "接口、鉴权、返回结构和样例调用均已通过。"
-                  : connectivityState === "testing"
-                    ? "正在检查服务地址、鉴权和样例响应。"
-                    : "填写接口信息后可进行联通测试。"}
-              </span>
-            </div>
-            <div className="connectivity-step-list">
-              {testSteps.map(([title, desc]) => (
-                <div className={connectivityState === "passed" ? "passed" : ""} key={title}>
-                  <span>{connectivityState === "passed" ? "通过" : "待测"}</span>
-                  <b>{title}</b>
-                  <p>{desc}</p>
-                </div>
-              ))}
-            </div>
-            <div className="resource-upload-actions">
+          <div className="resource-upload-actions resource-upload-step-actions">
+              <button
+                className="secondary-button"
+                disabled={uploadStep === 0}
+                onClick={() => setUploadStep((current) => Math.max(0, current - 1))}
+                type="button"
+              >
+                上一步
+              </button>
+              {uploadStep === 3 ? (
+                <>
               <button
                 className="secondary-button"
                 onClick={() => {
@@ -4231,83 +4579,396 @@ function ResourceCenter({
               <button className="primary-button" onClick={() => setResourceView("manager")} type="button">
                 登记资源
               </button>
-            </div>
-          </aside>
+                </>
+              ) : (
+                <button
+                  className="primary-button"
+                  onClick={() => setUploadStep((current) => Math.min(uploadSteps.length - 1, current + 1))}
+                  type="button"
+                >
+                  下一步
+                </button>
+              )}
+          </div>
         </section>
       </div>
     );
   }
 
   if (resourceSubView === "governance") {
+    const resourceTypeLabels: Record<string, string> = {
+      data: "数据资源",
+      model: "模型资源",
+      llm: "大模型资源",
+      knowledge: "知识资源",
+    };
+    const resourceTypeShortLabels: Record<string, string> = {
+      data: "数据",
+      model: "模型",
+      llm: "大模型",
+      knowledge: "知识",
+    };
+    const ungovernedResources = managedResources.filter(
+      (resource) => resource.id === "res-patch-002" || (resource.status !== "已治理" && resource.status !== "可用"),
+    );
+    const newGovernanceResource =
+      ungovernedResources.find((resource) => resource.id === newGovernanceResourceId) || ungovernedResources[0];
+    const selectedGovernance =
+      governanceTasks.find(([name]) => name === selectedGovernanceTask) || governanceTasks[0];
+    const [governanceName, governanceType, governanceAction, governanceStatus, governanceDimension] = selectedGovernance;
+    const governanceScores =
+      governanceName.includes("遥感影像")
+        ? [
+            ["完整性", 92],
+            ["标准性", 88],
+            ["可调用", 95],
+            ["一致性", 90],
+            ["可解释", 86],
+          ]
+        : governanceName.includes("模型")
+          ? [
+              ["完整性", 86],
+              ["标准性", 91],
+              ["可调用", 89],
+              ["一致性", 84],
+              ["可解释", 78],
+            ]
+          : governanceName.includes("政策")
+            ? [
+                ["完整性", 94],
+                ["标准性", 90],
+                ["可调用", 82],
+                ["一致性", 87],
+                ["可解释", 96],
+              ]
+            : [
+                ["完整性", 89],
+                ["标准性", 93],
+                ["可调用", 91],
+                ["一致性", 95],
+                ["可解释", 84],
+              ];
+    const governanceScorePoints = governanceScores
+      .map(([, score], index) => {
+        const angle = -Math.PI / 2 + index * ((Math.PI * 2) / governanceScores.length);
+        const radius = (Number(score) / 100) * 62;
+        return `${80 + Math.cos(angle) * radius},${80 + Math.sin(angle) * radius}`;
+      })
+      .join(" ");
+    const governanceTrace =
+      governanceType === "数据"
+        ? [
+            ["质量治理", "检查时相、云量、空间范围与坐标系一致性"],
+            ["语义治理", "将 scene_id、capture_time、bbox 映射至标准字段"],
+            ["空间治理", "校验覆盖范围与省级一张图底图匹配关系"],
+          ]
+        : governanceType === "模型"
+          ? [
+              ["接口治理", "核验服务地址、鉴权方式、请求方法与响应状态码"],
+              ["契约治理", "统一输入 JSON、输出栅格和错误码结构"],
+              ["版本治理", "补充模型版本、适用场景和调用限制"],
+            ]
+          : [
+              ["知识治理", "抽取政策条款、适用条件和引用来源"],
+              ["语义治理", "归并耕地保护、审批规则和历史案例标签"],
+              ["结构治理", "生成可供智能体检索的规则片段"],
+            ];
     return (
-      <div className="resource-workbench-page">
-        <section className="resource-workbench-hero compact">
+      <div className="resource-workbench-page governance-page">
+        <section className="resource-management-heading">
           <div>
-            <span>资源治理</span>
-            <h2>质量、语义、标准和异常统一治理</h2>
-            <p>围绕智能体可调用要求，对资源进行质量评价、语义标注、字段标准化、空间一致性检查和治理任务闭环。</p>
-          </div>
-          <div className="resource-workbench-actions">
-            <button className="secondary-button">新建治理规则</button>
-            <button className="primary-button">启动批量治理</button>
+            <h2>资源治理</h2>
+            <p>质量、语义、标准和异常统一治理</p>
           </div>
         </section>
-        <section className="resource-summary-grid">
-          {governanceCards.map(([label, value, hint]) => (
-            <article key={label}>
-              <span>{label}</span>
-              <strong>{value}</strong>
-              <small>{hint}</small>
-            </article>
-          ))}
-        </section>
-        <section className="resource-governance-layout">
-          <article className="resource-governance-card wide">
+        <section className="governance-tab-workspace">
+          <div className="resource-governance-tabs">
+            <button className={governanceTab === "tasks" ? "active" : ""} onClick={() => setGovernanceTab("tasks")} type="button">
+              治理任务
+            </button>
+            <button className={governanceTab === "rules" ? "active" : ""} onClick={() => setGovernanceTab("rules")} type="button">
+              治理规则
+            </button>
+          </div>
+          {governanceTab === "tasks" ? (
+            <section className="resource-governance-workbench">
+              <aside className="governance-task-directory">
             <div className="resource-panel-title">
-              <strong>治理任务队列</strong>
-              <span>按质量、语义、标准、空间维度闭环处理</span>
+              <div>
+                <strong>治理任务队列</strong>
+              </div>
+              <button
+                className="secondary-button"
+                onClick={() => {
+                  setGovernanceTaskModalOpen(true);
+                  setGovernanceTaskStep(0);
+                }}
+                type="button"
+              >
+                新增任务
+              </button>
             </div>
-            <div className="governance-task-list">
-              {governanceTasks.map(([name, task, status, dimension]) => (
-                <div key={name + task}>
-                  <b>{name}</b>
-                  <span>{task}</span>
-                  <em>{dimension}</em>
-                  <strong>{status}</strong>
+            <div className="governance-directory-list">
+              {governanceTasks.map(([name, type, task, status, dimension]) => (
+                <button
+                  className={selectedGovernanceTask === name ? "active" : ""}
+                  key={name}
+                  onClick={() => setSelectedGovernanceTask(name)}
+                  type="button"
+                >
+                  <div>
+                    <b>{name}</b>
+                    <span>{type} · {dimension}</span>
+                    <em>{task}</em>
+                  </div>
+                  <i className={"governance-status-icon status-" + status}>{status === "已完成" ? "✓" : status === "自动治理中" ? "↻" : status === "待人工确认" ? "!" : "…"}</i>
+                </button>
+              ))}
+            </div>
+              </aside>
+
+              <article className="governance-main-view">
+            <div className="resource-panel-title">
+              <strong>{governanceName}</strong>
+              <span>{governanceType}资源 · {governanceAction}</span>
+            </div>
+            {governanceType === "数据" ? (
+              <div className="governance-map-preview">
+                <div className="governance-map-toolbar">
+                  <span>一张图底图</span>
+                  <b>{governanceStatus}</b>
+                </div>
+                <div className="governance-map-canvas has-live-map">
+                  <MapboxMap basemapStyle="lightVector" />
+                </div>
+              </div>
+            ) : governanceType === "模型" ? (
+              <div className="governance-model-doc">
+                <header>
+                  <span>模型文档</span>
+                  <strong>遥感变化检测模型服务</strong>
+                </header>
+                <dl>
+                  <div><dt>调用方式</dt><dd>POST /model/change-detect</dd></div>
+                  <div><dt>输入标准</dt><dd>JSON / 栅格</dd></div>
+                  <div><dt>输出标准</dt><dd>栅格变化掩膜</dd></div>
+                  <div><dt>治理重点</dt><dd>统一模型版本、阈值参数、错误码和响应结构。</dd></div>
+                </dl>
+              </div>
+            ) : (
+              <div className="governance-knowledge-graph">
+                <div className="kg-node root">耕地保护</div>
+                <div className="kg-node policy">政策条款</div>
+                <div className="kg-node rule">审批规则</div>
+                <div className="kg-node case">历史案例</div>
+                <div className="kg-node risk">风险判定</div>
+              </div>
+            )}
+              </article>
+
+              <aside className="governance-result-panel">
+            <div className="resource-panel-title">
+              <strong>治理结果</strong>
+              <span>多维评分与治理溯源</span>
+            </div>
+            <div className="governance-radar-card">
+              <svg className="governance-radar" viewBox="0 0 160 160" aria-label="治理评分雷达图">
+                <polygon points="80,18 140,58 118,132 42,132 20,58" className="radar-grid" />
+                <polygon points="80,42 116,66 104,110 56,110 44,66" className="radar-grid inner" />
+                <line x1="80" y1="80" x2="80" y2="18" />
+                <line x1="80" y1="80" x2="140" y2="58" />
+                <line x1="80" y1="80" x2="118" y2="132" />
+                <line x1="80" y1="80" x2="42" y2="132" />
+                <line x1="80" y1="80" x2="20" y2="58" />
+                <polygon key={governanceName} points={governanceScorePoints} className="governance-radar-area" />
+              </svg>
+              <div className="governance-score-list">
+                {governanceScores.map(([label, score]) => (
+                  <span key={label}>{label} {score}</span>
+                ))}
+              </div>
+            </div>
+            <div className="governance-trace-list">
+              {governanceTrace.map(([type, content]) => (
+                <div key={type}>
+                  <b>{type}</b>
+                  <span>{content}</span>
                 </div>
               ))}
             </div>
-          </article>
-          <article className="resource-governance-card">
-            <div className="resource-panel-title">
-              <strong>质量分维度评分</strong>
-              <span>属性、空间、时间、业务规则</span>
-            </div>
-            <div className="governance-score-stack">
-              {["属性 94", "空间 96", "时间 91", "业务规则 89"].map((item) => {
-                const [label, score] = item.split(" ");
-                return (
-                  <div key={label}>
-                    <span>{label}</span>
-                    <b style={{ width: score + "%" }} />
-                    <em>{score}</em>
+              </aside>
+            </section>
+          ) : (
+            <section className="governance-rule-package-grid">
+              {governanceRulePackages.map((item) => (
+                <article className="governance-rule-package-card" key={item.name}>
+                  <header>
+                    <span>{item.type}</span>
+                    <strong>{item.name}</strong>
+                    <em>{item.count}</em>
+                  </header>
+                  <p>{item.desc}</p>
+                  <div>
+                    {item.rules.map((rule) => (
+                      <b key={rule}>{rule}</b>
+                    ))}
                   </div>
-                );
-              })}
-            </div>
-          </article>
-          <article className="resource-governance-card">
-            <div className="resource-panel-title">
-              <strong>语义治理标签</strong>
-              <span>用于智能体资源理解和自动检索</span>
-            </div>
-            <div className="semantic-tag-list">
-              {["业务主题：耕地保护", "数据形态：空间数据", "来源层级：省市县协同", "调用对象：智能体", "治理状态：已标注", "标准状态：待复核"].map((tag) => (
-                <span key={tag}>{tag}</span>
+                  <button className="secondary-button" type="button">查看规则包</button>
+                </article>
               ))}
-            </div>
-          </article>
+            </section>
+          )}
         </section>
+        {governanceTaskModalOpen ? (
+          <div className="modal-backdrop">
+            <section className="governance-task-modal" role="dialog" aria-modal="true" aria-label="新增治理任务">
+              <div className="modal-header">
+                <strong>新增治理任务</strong>
+                <button onClick={() => setGovernanceTaskModalOpen(false)} type="button">
+                  关闭
+                </button>
+              </div>
+
+              <div className="governance-task-stepper">
+                {["选择资源", "配置规则包", "确认任务"].map((step, index) => (
+                  <button
+                    className={governanceTaskStep === index ? "active" : governanceTaskStep > index ? "completed" : ""}
+                    key={step}
+                    onClick={() => setGovernanceTaskStep(index)}
+                    type="button"
+                  >
+                    <span>{index + 1}</span>
+                    <b>{step}</b>
+                  </button>
+                ))}
+              </div>
+
+              {governanceTaskStep === 0 ? (
+                <div className="governance-task-create-panel">
+                  <header>
+                    <strong>选择治理资源</strong>
+                    <span>仅展示当前目录中尚未完成治理的资源。</span>
+                  </header>
+                  <div className="governance-task-resource-list">
+                    {ungovernedResources.map((resource) => (
+                      <button
+                        className={newGovernanceResourceId === resource.id ? "active" : ""}
+                        key={resource.id}
+                        onClick={() => setNewGovernanceResourceId(resource.id)}
+                        type="button"
+                      >
+                        <strong>{resource.name}</strong>
+                        <span>{resourceTypeLabels[resource.domain] || "其他资源"}</span>
+                        <em>{resource.status} · 质量 {resource.quality}</em>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {governanceTaskStep === 1 ? (
+                <div className="governance-task-create-panel">
+                  <header>
+                    <strong>配置治理规则包</strong>
+                    <span>选择规则包后，系统会按资源类型生成治理任务。</span>
+                  </header>
+                  <div className="governance-task-package-list">
+                    {governanceRulePackages.map((item) => (
+                      <button
+                        className={newGovernancePackage === item.name ? "active" : ""}
+                        key={item.name}
+                        onClick={() => setNewGovernancePackage(item.name)}
+                        type="button"
+                      >
+                        <span>{item.type}</span>
+                        <strong>{item.name}</strong>
+                        <em>{item.count}</em>
+                        <p>{item.desc}</p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {governanceTaskStep === 2 ? (
+                <div className="governance-task-create-panel">
+                  <header>
+                    <strong>确认新增任务</strong>
+                    <span>确认后，该任务会进入治理任务队列。</span>
+                  </header>
+                  <div className="governance-task-confirm">
+                    <div>
+                      <span>治理资源</span>
+                      <strong>{newGovernanceResource?.name}</strong>
+                    </div>
+                    <div>
+                      <span>资源类型</span>
+                      <strong>{newGovernanceResource ? resourceTypeLabels[newGovernanceResource.domain] : "未选择"}</strong>
+                    </div>
+                    <div>
+                      <span>治理规则包</span>
+                      <strong>{newGovernancePackage}</strong>
+                    </div>
+                    <div>
+                      <span>初始状态</span>
+                      <strong>待复核</strong>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="modal-actions">
+                <button className="secondary-button" onClick={() => setGovernanceTaskModalOpen(false)} type="button">
+                  取消
+                </button>
+                <button
+                  className="secondary-button"
+                  disabled={governanceTaskStep === 0}
+                  onClick={() => setGovernanceTaskStep((current) => Math.max(0, current - 1))}
+                  type="button"
+                >
+                  上一步
+                </button>
+                {governanceTaskStep < 2 ? (
+                  <button
+                    className="primary-button"
+                    onClick={() => setGovernanceTaskStep((current) => Math.min(2, current + 1))}
+                    type="button"
+                  >
+                    下一步
+                  </button>
+                ) : (
+                  <button
+                    className="primary-button"
+                    onClick={() => {
+                      if (!newGovernanceResource) return;
+                      const resourceType = resourceTypeShortLabels[newGovernanceResource.domain] || "其他";
+                      const action = newGovernancePackage.includes("模型")
+                        ? "模型服务契约治理"
+                        : newGovernancePackage.includes("知识")
+                          ? "知识结构化治理"
+                          : "资源标准化治理";
+                      const dimension = newGovernancePackage.replace("规则包", "");
+                      const exists = governanceTasks.some(([name]) => name === newGovernanceResource.name);
+                      if (!exists) {
+                        setExtraGovernanceTasks((current) => [
+                          ...current,
+                          [newGovernanceResource.name, resourceType, action, "待复核", dimension],
+                        ]);
+                      }
+                      setSelectedGovernanceTask(newGovernanceResource.name);
+                      setGovernanceTab("tasks");
+                      setGovernanceTaskModalOpen(false);
+                    }}
+                    type="button"
+                  >
+                    增加任务
+                  </button>
+                )}
+              </div>
+            </section>
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -4340,23 +5001,129 @@ function ResourceCenter({
       编辑中: "editing",
       已完成: "done",
     };
+    const cityResourceCategories = ["数据", "模型", "知识", "大语言模型", "智能体", "多智能体系统"];
+    const baseCityAvailableResources = [
+      {
+        name: "城郊耕地图斑样本库",
+        category: "数据",
+        type: "矢量数据",
+        source: "个人创建",
+        status: "可用",
+        updated: "2026-07-18",
+        desc: "南京市上传并入库的城郊耕地图斑样本。",
+        domain: "data",
+        coverImage: "/resource-covers/data-resource-2.png",
+      },
+      {
+        name: "省级耕地保护数据资源包",
+        category: "数据",
+        type: "数据资源包",
+        source: "省级下拉",
+        status: "可用",
+        updated: "2026-07-22",
+        desc: "省级统建数据包，支持耕地保护任务调用。",
+        domain: "data",
+        coverImage: "/resource-covers/data-resource-3.png",
+      },
+      {
+        name: "南京市变化识别模型",
+        category: "模型",
+        type: "模型服务",
+        source: "个人创建",
+        status: "可用",
+        updated: "2026-07-21",
+        desc: "面向耕地变化识别的市级模型服务。",
+        domain: "model",
+      },
+      {
+        name: "变化识别模型标准服务",
+        category: "模型",
+        type: "模型服务",
+        source: "省级下拉",
+        status: "可用",
+        updated: "2026-07-20",
+        desc: "省级治理后的遥感变化识别标准模型。",
+        domain: "model",
+      },
+      {
+        name: "设施农业判别规则库",
+        category: "知识",
+        type: "知识库",
+        source: "个人创建",
+        status: "可用",
+        updated: "2026-07-20",
+        desc: "地方设施农业判别规则与案例片段。",
+        domain: "knowledge",
+      },
+      {
+        name: "耕地保护政策与地方规则包",
+        category: "知识",
+        type: "规则包",
+        source: "省级下拉",
+        status: "可用",
+        updated: "2026-07-21",
+        desc: "省级统一发布的政策规则和地方补充规则。",
+        domain: "knowledge",
+      },
+      {
+        name: "千问 Qwen3-72B API",
+        category: "大语言模型",
+        type: "大模型 API",
+        source: "省级下拉",
+        status: "可用",
+        updated: "2026-07-19",
+        desc: "可被智能体调用的通用大语言模型接口。",
+        domain: "llm",
+      },
+      {
+        name: "用地监测辅助智能体",
+        category: "智能体",
+        type: "智能体",
+        source: "个人创建",
+        status: "可用",
+        updated: "2026-07-17",
+        desc: "面向市级用地监测任务的辅助研判智能体。",
+        domain: "agent",
+      },
+      {
+        name: "耕地规则研判智能体",
+        category: "智能体",
+        type: "智能体",
+        source: "省级下拉",
+        status: "可用",
+        updated: "2026-07-16",
+        desc: "调用政策、审批规则和历史案例完成规则研判。",
+        domain: "agent",
+      },
+      {
+        name: "用地监测多智能体模板",
+        category: "多智能体系统",
+        type: "多智能体系统",
+        source: "省级下拉",
+        status: "可用",
+        updated: "2026-07-18",
+        desc: "可复用的耕地保护用地监测协同流程。",
+        domain: "multi-agent",
+      },
+      {
+        name: "南京市图斑核验协同系统",
+        category: "多智能体系统",
+        type: "多智能体系统",
+        source: "个人创建",
+        status: "可用",
+        updated: "2026-07-15",
+        desc: "面向图斑核验、统计和人工确认的市级流程。",
+        domain: "multi-agent",
+      },
+    ];
+    const cityAvailableResources = [...baseCityAvailableResources, ...duplicatedCityResources].filter(
+      (resource) => !hiddenCityResourceNames.includes(resource.name),
+    );
+    const filteredCityAvailableResources = cityAvailableResources.filter(
+      (resource) => resource.category === selectedCityResourceCategory,
+    );
     return (
-      <div className="resource-workbench-page">
-        <section className="resource-workbench-hero compact">
-          <div>
-            <span>{isProvinceUser ? "省级资源共享" : "市级资源共享"}</span>
-            <h2>{isProvinceUser ? "业务群组、资源审批与省级资源包治理" : "个人资源库与平台资源下拉"}</h2>
-            <p>
-              {isProvinceUser
-                ? "按业务建立省市协同群组，限定资源上传和下发范围，对市级上传的模型、智能体、系统、知识库和数据库进行审批与标准化治理。"
-                : "市级用户可以查看个人上传资源、下拉平台授权资源，也可以将本地资源提交到省级单位审核。"}
-            </p>
-          </div>
-          <div className="resource-workbench-actions">
-            <button className="secondary-button">{isProvinceUser ? "新建业务群组" : "下拉平台资源"}</button>
-            <button className="primary-button">{isProvinceUser ? "处理审批请求" : "上传到省级审核"}</button>
-          </div>
-        </section>
+      <div className="resource-workbench-page city-sharing-page">
         {isProvinceUser ? (
           <>
           <section className="province-sharing-layout">
@@ -4409,7 +5176,6 @@ function ResourceCenter({
             <aside className="resource-governance-card province-group-panel">
               <div className="resource-panel-title">
                 <strong>业务协同群组</strong>
-                <span>群组限制资源上传和下发范围</span>
               </div>
               <div className="province-group-list">
                 {collaborationGroups.map((group) => (
@@ -4583,65 +5349,142 @@ function ResourceCenter({
           <section className="city-personal-library">
             <article className="resource-governance-card city-personal-library-card">
               <div className="resource-panel-title">
-                <strong>{cityLibraryMode === "mine" ? "我的上传资源" : "平台可下拉资源"}</strong>
+                <strong>我的资源</strong>
                 <div className="city-resource-actions">
-                  <button
-                    className={cityLibraryMode === "mine" ? "secondary-button active" : "secondary-button"}
-                    onClick={() => setCityLibraryMode("mine")}
-                    type="button"
-                  >
-                    查看自己上传的资源
-                  </button>
-                  <button
-                    className={cityLibraryMode === "platform" ? "secondary-button active" : "secondary-button"}
-                    onClick={() => setCityLibraryMode("platform")}
-                    type="button"
-                  >
-                    下拉平台资源
-                  </button>
-                  <button className="primary-button" onClick={() => setCityUploadModalOpen(true)} type="button">
-                    上传到省级审核
+                  <button className="primary-button" onClick={() => setCityUploadChoiceOpen(true)} type="button">
+                    上传资源
                   </button>
                 </div>
               </div>
               <div className="city-resource-toolbar">
                 <input placeholder="搜索资源名称、类型或来源" />
-                <select defaultValue="全部类型">
-                  <option>全部类型</option>
-                  <option>数据资源</option>
-                  <option>模型资源</option>
-                  <option>知识库</option>
-                  <option>智能体</option>
-                </select>
                 <select defaultValue="全部状态">
                   <option>全部状态</option>
-                  <option>草稿</option>
-                  <option>已提交</option>
-                  <option>编辑中</option>
-                  <option>已入库</option>
+                  <option>可用</option>
+                  <option>待同步</option>
+                  <option>需复核</option>
                 </select>
               </div>
-              <div className="city-resource-table">
-                <div className="header">
-                  <span>资源名称</span>
-                  <span>类型</span>
-                  <span>资源来源</span>
-                  <span>状态</span>
-                  <span>最近更新</span>
-                  <span>操作</span>
+              <div className="city-resource-workspace">
+                <aside className="city-resource-directory">
+                  <strong>资源目录</strong>
+                  {cityResourceCategories.map((category) => {
+                    const count = cityAvailableResources.filter((resource) => resource.category === category).length;
+                    return (
+                      <button
+                        className={selectedCityResourceCategory === category ? "active" : ""}
+                        key={category}
+                        onClick={() => setSelectedCityResourceCategory(category)}
+                        type="button"
+                      >
+                        <span>{category}</span>
+                        <em>{count}</em>
+                      </button>
+                    );
+                  })}
+                </aside>
+                <div className="city-resource-card-grid">
+                  {filteredCityAvailableResources.map((resource) => (
+                    <article className="resource-manage-card city-resource-card" key={resource.name}>
+                      <div
+                        className={"resource-card-cover type-" + resource.domain + (resource.coverImage ? " has-cover" : "")}
+                        style={resource.coverImage ? { backgroundImage: `url("${resource.coverImage}")` } : undefined}
+                      />
+                      <button
+                        aria-label="资源操作"
+                        className="city-resource-menu-trigger"
+                        onClick={() => setCityResourceMenuOpen((current) => (current === resource.name ? null : resource.name))}
+                        type="button"
+                      >
+                        ···
+                      </button>
+                      {cityResourceMenuOpen === resource.name ? (
+                        <div className="city-resource-menu">
+                          <button
+                            onClick={() => {
+                              setCityUploadModalOpen(true);
+                              setCityResourceMenuOpen(null);
+                            }}
+                            type="button"
+                          >
+                            提交到省级平台
+                          </button>
+                          <button
+                            onClick={() => {
+                              setHiddenCityResourceNames((current) => [...current, resource.name]);
+                              setCityResourceMenuOpen(null);
+                            }}
+                            type="button"
+                          >
+                            删除资源
+                          </button>
+                          <button
+                            onClick={() => {
+                              setDuplicatedCityResources((current) => [
+                                ...current,
+                                {
+                                  ...resource,
+                                  name: resource.name + " 副本" + (current.length + 1),
+                                  source: "个人创建",
+                                  updated: "2026-07-23",
+                                },
+                              ]);
+                              setCityResourceMenuOpen(null);
+                            }}
+                            type="button"
+                          >
+                            创建副本
+                          </button>
+                        </div>
+                      ) : null}
+                      <div className="resource-card-mask">
+                        <span>{resource.type}</span>
+                        <strong>{resource.name}</strong>
+                        <p>{resource.desc}</p>
+                        <div>
+                          <em className={resource.source === "个人创建" ? "governed" : "ungoverned"}>{resource.source}</em>
+                          <small>{resource.updated}</small>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
                 </div>
-                {(cityLibraryMode === "mine" ? cityPersonalResources : cityPlatformResources).map(([name, type, group, status, updated, action]) => (
-                  <button className="city-resource-row" key={name} type="button">
-                    <b>{name}</b>
-                    <span>{type}</span>
-                    <span>{group}</span>
-                    <strong>{status}</strong>
-                    <span>{updated}</span>
-                    <em>{action}</em>
-                  </button>
-                ))}
               </div>
             </article>
+            {cityUploadChoiceOpen ? (
+              <div className="modal-backdrop">
+                <section className="city-upload-choice-modal" role="dialog" aria-modal="true" aria-label="选择上传资源方式">
+                  <div className="modal-header">
+                    <strong>上传资源</strong>
+                    <button onClick={() => setCityUploadChoiceOpen(false)} type="button">
+                      关闭
+                    </button>
+                  </div>
+                  <div className="city-upload-choice-list">
+                    <button
+                      onClick={() => {
+                        setCityUploadChoiceOpen(false);
+                        setResourceView("upload");
+                      }}
+                      type="button"
+                    >
+                      <strong>新建资源</strong>
+                      <span>登记本地创建的数据、模型、知识、智能体或多智能体系统。</span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        setCityUploadChoiceOpen(false);
+                        onOpenResourceManagement?.();
+                      }}
+                      type="button"
+                    >
+                      <strong>下拉共享资源</strong>
+                      <span>进入资源管理，勾选省级公共资源并加入个人资源库。</span>
+                    </button>
+                  </div>
+                </section>
+              </div>
+            ) : null}
             {cityUploadModalOpen ? (
               <div className="resource-service-overlay province-modal-overlay">
                 <section className="resource-service-drawer city-upload-modal" role="dialog" aria-label="上传到省级审核">
@@ -4697,18 +5540,9 @@ function ResourceCenter({
 
   return (
     <div className="resource-workbench-page">
-      <section className="resource-workbench-hero">
-        <div>
-          <span>资源管理工作台</span>
-          <h2>数据、模型、大模型、知识资源统一管理</h2>
-          <p>面向智能体调用过程，管理资源目录、元数据、服务状态、API 接入、来源标签和可解释调用关系。</p>
-        </div>
-        <div className="resource-workbench-actions">
-          <button className="secondary-button">新建目录</button>
-          <button className="primary-button" onClick={() => setResourceView("upload")} type="button">
-            上传资源
-          </button>
-        </div>
+      <section className="resource-management-heading">
+        <h2>资源管理工作台</h2>
+        <p>数据、模型、大模型、知识资源统一管理</p>
       </section>
 
       <section className="resource-summary-grid">
@@ -4753,7 +5587,7 @@ function ResourceCenter({
           </div>
         </aside>
 
-        <section className="resource-library-panel">
+        <section className="resource-library-panel" ref={resourceLibraryPanelRef}>
           <div className="resource-library-toolbar">
             <input placeholder="搜索资源名称、编号、来源或服务" />
             <select defaultValue="全部类型">
@@ -4774,10 +5608,23 @@ function ResourceCenter({
               <button className={viewMode === "list" ? "active" : ""} onClick={() => setViewMode("list")} type="button">
                 列表
               </button>
-              <button className={viewMode === "grid" ? "active" : ""} onClick={() => setViewMode("grid")} type="button">
+            <button className={viewMode === "grid" ? "active" : ""} onClick={() => setViewMode("grid")} type="button">
                 卡片
               </button>
             </div>
+            {resourceSelectionMode ? (
+              <button
+                className="primary-button"
+                onClick={() => {
+                  setResourceSelectionMode(false);
+                  setSelectedSharedResourceIds([]);
+                  onFinishSharedSelection?.();
+                }}
+                type="button"
+              >
+                加入个人资源库{selectedSharedResourceIds.length ? `（${selectedSharedResourceIds.length}）` : ""}
+              </button>
+            ) : null}
           </div>
 
           <div className={viewMode === "list" ? "resource-table-view" : "resource-grid-view"}>
@@ -4796,6 +5643,7 @@ function ResourceCenter({
                     className={selectedResource.id === resource.id ? "resource-table-row active" : "resource-table-row"}
                     key={resource.id}
                     onClick={() => setSelectedResourceId(resource.id)}
+                    onDoubleClick={() => setResourceSelectionMode(true)}
                     type="button"
                   >
                     <strong>{resource.name}</strong>
@@ -4808,24 +5656,56 @@ function ResourceCenter({
                 ))}
               </>
             ) : (
-              filteredResources.map((resource) => (
-                <button
-                  className={selectedResource.id === resource.id ? "resource-manage-card active" : "resource-manage-card"}
-                  key={resource.id}
-                  onClick={() => setSelectedResourceId(resource.id)}
-                  type="button"
-                >
-                  <div className={"resource-preview-pattern type-" + resource.domain}>
-                    <span>{resource.type}</span>
-                  </div>
-                  <strong>{resource.name}</strong>
-                  <p>{resource.format}</p>
-                  <div>
-                    <em>{resource.status}</em>
-                    <small>{resource.quality}%</small>
-                  </div>
-                </button>
-              ))
+              filteredResources.map((resource) => {
+                const governanceStatus = Number(resource.quality) >= 95 && resource.status === "可用" ? "已治理" : "未治理";
+                const selectedForPersonal = selectedSharedResourceIds.includes(resource.id);
+                return (
+                  <button
+                    className={[
+                      "resource-manage-card",
+                      selectedResource.id === resource.id ? "active" : "",
+                      resourceSelectionMode ? "selection-mode" : "",
+                      selectedForPersonal ? "selected-for-personal" : "",
+                    ].join(" ")}
+                    key={resource.id}
+                    onClick={() => {
+                      if (resourceSelectionMode) {
+                        setSelectedSharedResourceIds((current) =>
+                          current.includes(resource.id)
+                            ? current.filter((id) => id !== resource.id)
+                            : [...current, resource.id],
+                        );
+                        return;
+                      }
+                      setSelectedResourceId(resource.id);
+                    }}
+                    onDoubleClick={() => {
+                      setResourceSelectionMode(true);
+                      setSelectedSharedResourceIds((current) =>
+                        current.includes(resource.id) ? current : [...current, resource.id],
+                      );
+                    }}
+                    type="button"
+                  >
+                    {resourceSelectionMode ? (
+                      <span className={selectedForPersonal ? "resource-select-box checked" : "resource-select-box"} />
+                    ) : null}
+                    <div
+                      className={"resource-card-cover type-" + resource.domain + (resource.coverImage ? " has-cover" : "")}
+                      style={resource.coverImage ? { backgroundImage: `url("${resource.coverImage}")` } : undefined}
+                    />
+                    <div className="resource-card-mask">
+                      <span>{resource.type}</span>
+                      <strong>{resource.name}</strong>
+                      <p>{resource.format}</p>
+                      <div>
+                        <em className={governanceStatus === "已治理" ? "governed" : "ungoverned"}>{governanceStatus}</em>
+                        <small>{resource.updated}</small>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })
             )}
           </div>
         </section>
@@ -5030,9 +5910,22 @@ function ResourceCenter({
     </div>
   );
 }
+
+function SharedSpace({
+  onOpenResourceManagement,
+  userRole,
+}: {
+  onOpenResourceManagement: () => void;
+  userRole: UserRole;
+}) {
+  return <ResourceCenter onOpenResourceManagement={onOpenResourceManagement} resourceSubView="sharing" userRole={userRole} />;
+}
 export default function Home() {
   const [module, setModule] = useState<ModuleKey>("workspace");
+  const [workspaceView, setWorkspaceView] = useState<WorkspaceView>("home");
   const [resourceSubView, setResourceSubView] = useState<ResourceSubView>("management");
+  const [resourceSharedSelectionMode, setResourceSharedSelectionMode] = useState(false);
+  const [agentCenterView, setAgentCenterView] = useState<AgentCenterView>("list");
   const [userRole, setUserRole] = useState<UserRole>("province");
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -5041,7 +5934,7 @@ export default function Home() {
     returnToWorkspace: false,
   });
   const moduleTitle =
-    module === "workspace" ? "业务工作台" : module === "resources" ? "资源中心" : "智能体中心";
+    module === "workspace" ? "业务工作台" : module === "resources" ? "资源中心" : module === "agents" ? "智能体中心" : "共享空间";
   const currentUser = userRole === "province"
     ? { name: "张三", jobNo: "30892", label: "省级用户", org: "省级自然资源主管部门", scope: "统筹能力建设、下沉共享与回流审核", avatar: "张" }
     : { name: "李四", jobNo: "21706", label: "市级用户", org: "市级自然资源主管部门", scope: "接入地方资源、调用省级能力与反馈成效", avatar: "李" };
@@ -5052,36 +5945,195 @@ export default function Home() {
   const resourceSubViews: Array<{ id: ResourceSubView; label: string; shortLabel: string }> = [
     { id: "management", label: "资源管理", shortLabel: "管" },
     { id: "governance", label: "资源治理", shortLabel: "治" },
-    { id: "sharing", label: "资源共享", shortLabel: "享" },
   ];
+  const workspaceViewLabels: Record<WorkspaceView, string> = {
+    home: "近期任务",
+    templates: "模板选择",
+    builder: "多智能体编辑",
+    processing: "任务处理",
+  };
+  const agentViewLabels: Record<AgentCenterView, string> = {
+    list: "智能体目录",
+    "create-options": "创建方式",
+    "blank-builder": "敏捷开发",
+    detail: "智能体详情",
+  };
+  const resourceViewLabels: Record<ResourceSubView, string> = {
+    management: "资源管理",
+    governance: "资源治理",
+    sharing: "资源共享",
+  };
   const openAgentCreate = () => {
     setAgentNavigation({ mode: "create", returnToWorkspace: true });
+    setAgentCenterView("create-options");
     setModule("agents");
   };
   const openAgentEdit = (agent: FlowNodeData) => {
     setAgentNavigation({ mode: "edit", returnToWorkspace: true, editingAgent: agent });
+    setAgentCenterView("blank-builder");
     setModule("agents");
   };
   const backToWorkspace = () => {
     setAgentNavigation({ mode: "list", returnToWorkspace: false });
+    setAgentCenterView("list");
     setModule("workspace");
   };
+  const showContentTopbar =
+    module !== "resources" && !(module === "agents" && ["detail", "blank-builder"].includes(agentCenterView));
+  const breadcrumbItems =
+    module === "workspace"
+      ? workspaceView === "home"
+        ? [
+            {
+              label: "业务工作台",
+              onClick: () => {
+                setModule("workspace");
+                setWorkspaceView("home");
+              },
+            },
+            { label: "近期任务", onClick: undefined },
+          ]
+        : [
+            {
+              label: "业务工作台",
+              onClick: () => {
+                setModule("workspace");
+                setWorkspaceView("home");
+              },
+            },
+            { label: "近期任务", onClick: () => setWorkspaceView("home") },
+            { label: workspaceViewLabels[workspaceView], onClick: undefined },
+          ]
+      : module === "resources"
+        ? [
+            {
+              label: "资源中心",
+              onClick: () => {
+                setModule("resources");
+                setResourceSubView("management");
+              },
+            },
+            {
+              label: resourceViewLabels[resourceSubView],
+              onClick: undefined,
+            },
+          ]
+        : module === "agents"
+          ? [
+            {
+              label: "智能体中心",
+              onClick: () => {
+                setModule("agents");
+                setAgentNavigation({ mode: "list", returnToWorkspace: false });
+                setAgentCenterView("list");
+              },
+            },
+            {
+              label: agentViewLabels[agentCenterView],
+              onClick: undefined,
+            },
+          ]
+          : [
+              {
+                label: "共享空间",
+                onClick: undefined,
+              },
+            ];
 
   return (
     <main className={"app-shell " + (sidebarCollapsed ? "sidebar-collapsed" : "")}>
-      <aside className="sidebar">
-        <div className="brand">
+      <header className="app-topbar">
+        <div className="app-topbar-left">
           <button
             aria-label={sidebarCollapsed ? "展开侧边栏" : "收起侧边栏"}
-            className="sidebar-toggle"
+            className="topbar-sidebar-toggle"
             onClick={() => setSidebarCollapsed((current) => !current)}
             type="button"
           >
-            {sidebarCollapsed ? ">" : "<"}
+            <span />
           </button>
-          <div className="brand-mark">AI</div>
+          <div className="topbar-brand">
+            <strong>省域自然资源“一张图”人工智能平台</strong>
+            <small>多智能体协同 · 资源统一管理 · 结果可解释</small>
+          </div>
+          <nav className="topbar-breadcrumb" aria-label="页面层级导航">
+            {breadcrumbItems.map((item, index) => (
+              <span className="breadcrumb-item" key={`${item.label}-${index}`}>
+                {index > 0 ? <i>/</i> : null}
+                <button
+                  className={index === breadcrumbItems.length - 1 ? "current" : ""}
+                  disabled={!item.onClick || index === breadcrumbItems.length - 1}
+                  onClick={item.onClick}
+                  type="button"
+                >
+                  {item.label}
+                </button>
+              </span>
+            ))}
+          </nav>
+        </div>
+        <div className="app-topbar-right">
+          <button className="shared-space-link" onClick={() => setModule("shared")} type="button">
+            共享空间
+          </button>
+          <div className="user-avatar-menu" aria-label="登录用户">
+            <button
+              className="user-avatar-trigger"
+              onClick={() => setUserMenuOpen((current) => !current)}
+              type="button"
+            >
+              <span className="user-avatar">{currentUser.avatar}</span>
+              <span className="user-name-stack">
+                <strong>{currentUser.name}</strong>
+                <small>{currentUser.jobNo}</small>
+              </span>
+            </button>
+          {userMenuOpen ? (
+            <div className="user-menu-popover">
+              <div className="user-menu-head">
+                <span className="user-avatar large">{currentUser.avatar}</span>
+                <div>
+                  <strong>{currentUser.name}</strong>
+                  <small>工号 {currentUser.jobNo}</small>
+                  <span>{currentUser.org}</span>
+                  <em>{currentUser.scope}</em>
+                </div>
+              </div>
+              <div className="user-menu-section">
+                <button type="button">账号设置</button>
+                <button type="button">消息通知</button>
+                <button type="button">操作日志</button>
+              </div>
+              <div className="user-menu-section account-switch-section">
+                <span>切换账号</span>
+                {localAccounts.map((account) => (
+                  <button
+                    className={account.role === userRole ? "active" : ""}
+                    key={account.role}
+                    onClick={() => {
+                      setUserRole(account.role);
+                      setUserMenuOpen(false);
+                    }}
+                    type="button"
+                  >
+                    <i>{account.avatar}</i>
+                    <strong>{account.name}<small>{account.jobNo}</small></strong>
+                    <em>{account.label}</em>
+                  </button>
+                ))}
+              </div>
+              <div className="user-menu-section">
+                <button className="danger" type="button">退出登录</button>
+              </div>
+            </div>
+          ) : null}
+          </div>
+        </div>
+      </header>
+      <aside className="sidebar">
+        <div className="brand">
           <div>
-            <strong>省域资源“一张图”</strong>
+            <strong>省域自然资源“一张图”</strong>
             <span>人工智能平台原型</span>
           </div>
         </div>
@@ -5095,8 +6147,16 @@ export default function Home() {
               <button
                 className={module === key ? "active" : ""}
                 onClick={() => {
+                  if (key === "workspace") {
+                    setWorkspaceView("home");
+                  }
+                  if (key === "resources") {
+                    setResourceSubView("management");
+                    setResourceSharedSelectionMode(false);
+                  }
                   if (key === "agents") {
                     setAgentNavigation({ mode: "list", returnToWorkspace: false });
+                    setAgentCenterView("list");
                   }
                   setModule(key as ModuleKey);
                 }}
@@ -5130,67 +6190,48 @@ export default function Home() {
       </aside>
 
       <section className="main-surface">
-        <header className="topbar">
-          <div>
-            <span>多智能体协同 · 资源统一管理 · 结果可解释</span>
-            <h1>{moduleTitle}</h1>
-          </div>
-          <div className="user-avatar-menu" aria-label="登录用户">
-            <button
-              className="user-avatar-trigger"
-              onClick={() => setUserMenuOpen((current) => !current)}
-              type="button"
-            >
-              <span className="user-avatar">{currentUser.avatar}</span>
-              <span className="user-name-stack">
-                <strong>{currentUser.name}</strong>
-                <small>{currentUser.jobNo}</small>
-              </span>
-            </button>
-            {userMenuOpen ? (
-              <div className="user-menu-popover">
-                <div className="user-menu-head">
-                  <span className="user-avatar large">{currentUser.avatar}</span>
-                  <div>
-                    <strong>{currentUser.name}</strong>
-                    <small>工号 {currentUser.jobNo}</small>
-                    <span>{currentUser.org}</span>
-                    <em>{currentUser.scope}</em>
-                  </div>
-                </div>
-                <div className="user-menu-section">
-                  <button type="button">账号设置</button>
-                  <button type="button">消息通知</button>
-                  <button type="button">操作日志</button>
-                </div>
-                <div className="user-menu-section account-switch-section">
-                  <span>切换账号</span>
-                  {localAccounts.map((account) => (
-                    <button
-                      className={account.role === userRole ? "active" : ""}
-                      key={account.role}
-                      onClick={() => {
-                        setUserRole(account.role);
-                        setUserMenuOpen(false);
-                      }}
-                      type="button"
-                    >
-                      <i>{account.avatar}</i>
-                      <strong>{account.name}<small>{account.jobNo}</small></strong>
-                      <em>{account.label}</em>
-                    </button>
-                  ))}
-                </div>
-                <div className="user-menu-section">
-                  <button className="danger" type="button">退出登录</button>
-                </div>
-              </div>
-            ) : null}
-          </div>
-        </header>
-        {module === "workspace" ? <Workspace onCreateAgent={openAgentCreate} onEditAgent={openAgentEdit} /> : null}
-        {module === "resources" ? <ResourceCenter resourceSubView={resourceSubView} userRole={userRole} /> : null}
-        {module === "agents" ? <AgentCenter navigation={agentNavigation} onBackToWorkspace={backToWorkspace} /> : null}
+        {showContentTopbar ? (
+          <header className="topbar">
+            <div>
+              <span>多智能体协同 · 资源统一管理 · 结果可解释</span>
+              <h1>{moduleTitle}</h1>
+            </div>
+          </header>
+        ) : null}
+        {module === "workspace" ? (
+          <Workspace
+            onCreateAgent={openAgentCreate}
+            onEditAgent={openAgentEdit}
+            setView={setWorkspaceView}
+            view={workspaceView}
+          />
+        ) : null}
+        {module === "resources" ? (
+          <ResourceCenter
+            onFinishSharedSelection={() => setResourceSharedSelectionMode(false)}
+            resourceSubView={resourceSubView}
+            sharedSelectionMode={resourceSharedSelectionMode}
+            userRole={userRole}
+          />
+        ) : null}
+        {module === "agents" ? (
+          <AgentCenter
+            navigation={agentNavigation}
+            onBackToWorkspace={backToWorkspace}
+            setView={setAgentCenterView}
+            view={agentCenterView}
+          />
+        ) : null}
+        {module === "shared" ? (
+          <SharedSpace
+            onOpenResourceManagement={() => {
+              setResourceSharedSelectionMode(true);
+              setResourceSubView("management");
+              setModule("resources");
+            }}
+            userRole={userRole}
+          />
+        ) : null}
       </section>
     </main>
   );

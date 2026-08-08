@@ -28,10 +28,13 @@ export type VectorStatistics = {
 };
 
 type MapboxMapProps = {
+  basemapStyle?: "satellite" | "lightVector";
   drawRequestId?: number;
   selectionRequestId?: number;
   onSegmentationStatusChange?: (status: SegmentationStatus) => void;
   onVectorStatisticsChange?: (statistics: VectorStatistics | null) => void;
+  cachedVectorResult?: VectorMapResult | null;
+  onVectorResultChange?: (result: VectorMapResult | null) => void;
 };
 
 type SelectionRect = {
@@ -57,11 +60,18 @@ type RasterCropResult = {
   height: number;
 };
 
-type GeographicBounds = {
+export type GeographicBounds = {
   west: number;
   south: number;
   east: number;
   north: number;
+};
+
+export type VectorMapResult = {
+  geoJson: FeatureCollection;
+  bounds: GeographicBounds;
+  statistics: VectorStatistics;
+  statusMessage: string;
 };
 
 type MapViewState = {
@@ -73,10 +83,14 @@ type MapViewState = {
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") || "http://localhost:9002";
 const DEFAULT_MAP_VIEW: MapViewState = {
-  center: [119.706, 30.237],
-  zoom: 13.2,
+  center: [118.7969, 32.0603],
+  zoom: 11.2,
   bearing: 0,
   pitch: 0,
+};
+const MAPBOX_STYLE_URLS: Record<NonNullable<MapboxMapProps["basemapStyle"]>, string> = {
+  satellite: "mapbox://styles/mapbox/satellite-streets-v12",
+  lightVector: "mapbox://styles/mapbox/light-v11",
 };
 let rememberedMapView: MapViewState = DEFAULT_MAP_VIEW;
 const MIN_SELECTION_SIZE = 32;
@@ -452,10 +466,13 @@ function addCroplandContours(
 }
 
 export default function MapboxMap({
+  basemapStyle = "satellite",
   drawRequestId = 0,
   selectionRequestId = 0,
   onSegmentationStatusChange,
   onVectorStatisticsChange,
+  cachedVectorResult,
+  onVectorResultChange,
 }: MapboxMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapboxInstance | null>(null);
@@ -490,7 +507,7 @@ export default function MapboxMap({
       const initialView = rememberedMapView;
       const map = new mapboxgl.Map({
         container: containerRef.current,
-        style: "mapbox://styles/mapbox/satellite-streets-v12",
+        style: MAPBOX_STYLE_URLS[basemapStyle],
         center: initialView.center,
         zoom: initialView.zoom,
         bearing: initialView.bearing,
@@ -573,8 +590,22 @@ export default function MapboxMap({
     setResultBounds(null);
     setClearButtonPosition(null);
     onVectorStatisticsChange?.(null);
+    onVectorResultChange?.(null);
     updateStatus("selecting", "请在地图中框选本次用地监测范围");
-  }, [drawRequestId, isReady, onVectorStatisticsChange]);
+  }, [drawRequestId, isReady, onVectorResultChange, onVectorStatisticsChange]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !isReady || !cachedVectorResult) return;
+
+    addCroplandContours(map, cachedVectorResult.geoJson, cachedVectorResult.bounds);
+    setSelectedBounds(cachedVectorResult.bounds);
+    setResultBounds(cachedVectorResult.bounds);
+    setClearButtonPosition(projectAoiCorner(map, cachedVectorResult.bounds));
+    setSelectionRect(null);
+    onVectorStatisticsChange?.(cachedVectorResult.statistics);
+    updateStatus("success", cachedVectorResult.statusMessage);
+  }, [cachedVectorResult, isReady, onVectorStatisticsChange]);
 
   useEffect(() => {
     if (!selectionRequestId || selectionRequestId === lastSelectionRequestRef.current || !isReady) return;
@@ -631,6 +662,12 @@ export default function MapboxMap({
         setResultBounds(selectedBounds);
         setClearButtonPosition(projectAoiCorner(map, selectedBounds));
         setSelectionRect(null);
+        onVectorResultChange?.({
+          geoJson: geographicGeoJson,
+          bounds: selectedBounds,
+          statistics,
+          statusMessage: `识别完成，已在地图中渲染 ${geographicGeoJson.features.length} 个结果面。`,
+        });
         updateStatus(
           "success",
           `识别完成，已在地图中渲染 ${geographicGeoJson.features.length} 个结果面。`,
@@ -639,7 +676,7 @@ export default function MapboxMap({
         updateStatus("error", error instanceof Error ? error.message : "耕地识别失败，请重试。");
       }
     })();
-  }, [isReady, onVectorStatisticsChange, selectedBounds, selectionRequestId]);
+  }, [isReady, onVectorResultChange, onVectorStatisticsChange, selectedBounds, selectionRequestId]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -719,6 +756,7 @@ export default function MapboxMap({
     setResultBounds(null);
     setClearButtonPosition(null);
     onVectorStatisticsChange?.(null);
+    onVectorResultChange?.(null);
     updateStatus("idle");
   };
 

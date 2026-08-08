@@ -3,7 +3,7 @@ import "mapbox-gl/dist/mapbox-gl.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "省域资源一张图人工智能平台原型",
+  title: "省域自然资源一张图人工智能平台原型",
   description: "多智能体协同编排原型",
 };
 
