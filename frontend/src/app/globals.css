@@ -1254,6 +1254,20 @@ p {
   box-shadow: 0 24px 70px rgba(24, 37, 45, 0.24);
 }
 
+.city-upload-modal .resource-service-header > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.city-upload-modal .resource-service-header span,
+.city-upload-modal .resource-service-header h2 {
+  white-space: nowrap;
+}
+
+.city-upload-modal .resource-service-header .secondary-button {
+  flex: 0 0 auto;
+}
+
 .city-upload-modal-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1838,32 +1852,57 @@ p {
 }
 
 .resource-governance-tabs {
-  display: inline-flex;
-  width: fit-content;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: #fff;
+  display: flex;
+  width: 100%;
+  gap: 28px;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
 }
 
 .resource-governance-tabs button {
+  position: relative;
   border: 0;
-  border-right: 1px solid var(--line);
-  background: #fff;
+  background: transparent;
   color: var(--muted);
-  padding: 10px 16px;
+  padding: 10px 2px 12px;
   font-size: 16px;
+  font-weight: 600;
   cursor: pointer;
+  transition: color 160ms ease;
 }
 
-.resource-governance-tabs button:last-child {
-  border-right: 0;
+.resource-governance-tabs button::after {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--primary);
+  content: "";
+  opacity: 0;
+  transform: scaleX(0.35);
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.resource-governance-tabs button:hover {
+  color: var(--primary-strong);
 }
 
 .resource-governance-tabs button.active {
-  background: var(--primary);
-  color: #fff;
+  color: var(--primary-strong);
   font-weight: 800;
+}
+
+.resource-governance-tabs button.active::after {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+.resource-governance-tabs button:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid rgba(31, 111, 91, 0.35);
+  outline-offset: 3px;
 }
 
 .governance-rule-package-grid {
@@ -3713,11 +3752,12 @@ p {
 
 .data-service-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.08fr) minmax(360px, 0.92fr);
-  grid-template-rows: minmax(280px, 1.15fr) minmax(214px, 0.85fr) auto;
+  grid-template-columns: minmax(0, 1.15fr) minmax(360px, 0.85fr);
+  grid-template-rows: minmax(420px, 1fr) minmax(230px, auto);
   gap: 12px;
   flex: 1;
   min-height: 0;
+  overflow: auto;
 }
 
 .llm-service-grid {
@@ -3750,8 +3790,9 @@ p {
 }
 
 .service-visual-card {
-  grid-column: 1;
+  grid-column: 1 / -1;
   grid-row: 1;
+  grid-template-rows: auto minmax(0, 1fr);
 }
 
 .history-service-card {
@@ -3766,8 +3807,8 @@ p {
 }
 
 .metadata-service-card {
-  grid-column: 1 / -1;
-  grid-row: 3;
+  grid-column: 2;
+  grid-row: 2;
 }
 
 .service-section-title {
@@ -3786,47 +3827,39 @@ p {
   line-height: 1.5;
 }
 
-.data-visual-preview {
+.data-service-map-preview {
   position: relative;
-  min-height: 220px;
+  min-height: 340px;
   height: 100%;
   overflow: hidden;
   border: 1px solid #cfdcd7;
   border-radius: 8px;
-  background:
-    linear-gradient(90deg, rgba(31, 111, 91, 0.14) 1px, transparent 1px),
-    linear-gradient(0deg, rgba(31, 111, 91, 0.14) 1px, transparent 1px),
-    linear-gradient(135deg, #eef6f2, #f8fbfa);
-  background-size: 28px 28px, 28px 28px, auto;
+  background: #eef3f1;
 }
 
-.data-visual-preview::before {
-  position: absolute;
-  inset: 22px 26px;
-  content: "";
-  border: 2px solid rgba(31, 111, 91, 0.48);
-  border-radius: 44% 52% 38% 58%;
-  background: rgba(35, 128, 99, 0.08);
+.data-service-map-preview .analysis-map,
+.data-service-map-preview .mapbox-map-shell,
+.data-service-map-preview .mapbox-map-canvas {
+  height: 100%;
+  min-height: 0;
 }
 
-.data-visual-preview::after {
-  position: absolute;
-  inset: 72px 96px 56px 110px;
-  content: "";
-  border: 2px dashed rgba(169, 102, 19, 0.65);
-  border-radius: 42% 35% 55% 38%;
-  background: rgba(225, 189, 123, 0.18);
+.data-service-map-preview .analysis-map {
+  border: 0;
+  border-radius: 0;
 }
 
-.data-visual-preview b {
+.data-service-map-label {
   position: absolute;
+  z-index: 5;
   left: 14px;
-  bottom: 14px;
+  top: 14px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.92);
   color: var(--primary-strong);
   padding: 6px 11px;
   font-size: 15px;
+  box-shadow: 0 4px 12px rgba(24, 37, 45, 0.14);
 }
 
 .map-layer {

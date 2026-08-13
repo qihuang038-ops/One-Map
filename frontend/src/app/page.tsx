@@ -4082,13 +4082,6 @@ function ResourceCenter({
     },
   };
   const serviceProfile = serviceResource?.domain === "data" ? dataProfiles[serviceResource.id] || defaultDataProfile : defaultDataProfile;
-  const radarPoints = serviceProfile.quality
-    .map((item, index) => {
-      const angle = -Math.PI / 2 + index * (Math.PI / 2);
-      const radius = (item.score / 100) * 68;
-      return `${80 + Math.cos(angle) * radius},${80 + Math.sin(angle) * radius}`;
-    })
-    .join(" ");
   const governanceCards = [
     ["质量待复核", "18", "属性缺失 7 / 时相异常 5 / 服务超时 6"],
     ["语义已标注", "3,928", "覆盖数据、模型、知识和大模型 API"],
@@ -4682,16 +4675,37 @@ function ResourceCenter({
           </div>
         </section>
         <section className="governance-tab-workspace">
-          <div className="resource-governance-tabs">
-            <button className={governanceTab === "tasks" ? "active" : ""} onClick={() => setGovernanceTab("tasks")} type="button">
+          <div className="resource-governance-tabs" role="tablist" aria-label="资源治理视图">
+            <button
+              aria-controls="governance-tasks-panel"
+              aria-selected={governanceTab === "tasks"}
+              className={governanceTab === "tasks" ? "active" : ""}
+              id="governance-tasks-tab"
+              onClick={() => setGovernanceTab("tasks")}
+              role="tab"
+              type="button"
+            >
               治理任务
             </button>
-            <button className={governanceTab === "rules" ? "active" : ""} onClick={() => setGovernanceTab("rules")} type="button">
+            <button
+              aria-controls="governance-rules-panel"
+              aria-selected={governanceTab === "rules"}
+              className={governanceTab === "rules" ? "active" : ""}
+              id="governance-rules-tab"
+              onClick={() => setGovernanceTab("rules")}
+              role="tab"
+              type="button"
+            >
               治理规则
             </button>
           </div>
           {governanceTab === "tasks" ? (
-            <section className="resource-governance-workbench">
+            <section
+              aria-labelledby="governance-tasks-tab"
+              className="resource-governance-workbench"
+              id="governance-tasks-panel"
+              role="tabpanel"
+            >
               <aside className="governance-task-directory">
             <div className="resource-panel-title">
               <div>
@@ -4799,7 +4813,12 @@ function ResourceCenter({
               </aside>
             </section>
           ) : (
-            <section className="governance-rule-package-grid">
+            <section
+              aria-labelledby="governance-rules-tab"
+              className="governance-rule-package-grid"
+              id="governance-rules-panel"
+              role="tabpanel"
+            >
               {governanceRulePackages.map((item) => (
                 <article className="governance-rule-package-card" key={item.name}>
                   <header>
@@ -4859,7 +4878,7 @@ function ResourceCenter({
                       >
                         <strong>{resource.name}</strong>
                         <span>{resourceTypeLabels[resource.domain] || "其他资源"}</span>
-                        <em>{resource.status} · 质量 {resource.quality}</em>
+                        <em>{resource.status}</em>
                       </button>
                     ))}
                   </div>
@@ -5130,7 +5149,6 @@ function ResourceCenter({
             <article className="resource-governance-card province-review-card">
               <div className="resource-panel-title">
                 <strong>审批与治理队列</strong>
-                <button className="secondary-button" type="button">新建收集任务</button>
               </div>
               <div className="sharing-queue-toolbar">
                 <input
@@ -5777,35 +5795,9 @@ function ResourceCenter({
                     <strong>{serviceProfile.visualTitle}</strong>
                     <span>{serviceProfile.visualHint}</span>
                   </div>
-                  <div className={"data-visual-preview visual-" + serviceResource.type}>
-                    <span className="map-layer layer-a" />
-                    <span className="map-layer layer-b" />
-                    <span className="map-layer layer-c" />
-                    <b>{serviceResource.type}</b>
-                  </div>
-                </article>
-
-                <article className="data-service-card history-service-card">
-                  <div className="service-section-title">
-                    <strong>数据质量评价</strong>
-                    <span>按属性、空间、时间和业务规则进行分维度评分。</span>
-                  </div>
-                  <div className="quality-radar-wrap">
-                    <svg className="quality-radar" viewBox="0 0 160 160" aria-label="数据质量蛛网图">
-                      <polygon points="80,12 148,80 80,148 12,80" className="radar-grid" />
-                      <polygon points="80,35 125,80 80,125 35,80" className="radar-grid inner" />
-                      <line x1="80" y1="12" x2="80" y2="148" />
-                      <line x1="12" y1="80" x2="148" y2="80" />
-                      <polygon points={radarPoints} className="radar-score" />
-                    </svg>
-                    <div className="quality-score-list">
-                      {serviceProfile.quality.map((item) => (
-                        <span key={item.label}>
-                          <b>{item.label}</b>
-                          <em>{item.score}</em>
-                        </span>
-                      ))}
-                    </div>
+                  <div className="data-service-map-preview">
+                    <MapboxMap basemapStyle="lightVector" />
+                    <b className="data-service-map-label">{serviceResource.type}</b>
                   </div>
                 </article>
 
@@ -5826,19 +5818,6 @@ function ResourceCenter({
                   </div>
                 </article>
 
-                <article className="data-service-card semantic-service-card">
-                  <div className="service-section-title">
-                    <strong>语义治理结果</strong>
-                    <span>用于说明该数据在业务场景中的含义，并提供可被智能体识别的分类标签。</span>
-                  </div>
-                  <p className="semantic-description">{serviceProfile.semanticDescription}</p>
-                  <div className="semantic-tag-list">
-                    {serviceProfile.tags.map((tag) => (
-                      <span key={tag}>{tag}</span>
-                    ))}
-                  </div>
-                </article>
-
                 <article className="data-service-card metadata-service-card">
                   <div className="service-section-title">
                     <strong>元数据信息</strong>
@@ -5848,7 +5827,6 @@ function ResourceCenter({
                     <span>来源</span><b>{serviceResource.source}</b>
                     <span>权限</span><b>{serviceResource.access}</b>
                     <span>服务</span><b>{serviceResource.service}</b>
-                    <span>质量</span><b>{serviceResource.quality}%</b>
                     <span>更新时间</span><b>{serviceResource.updated}</b>
                     <span>调用次数</span><b>{serviceResource.callCount}</b>
                   </div>
@@ -5979,7 +5957,9 @@ export default function Home() {
     setModule("workspace");
   };
   const showContentTopbar =
-    module !== "resources" && !(module === "agents" && ["detail", "blank-builder"].includes(agentCenterView));
+    module !== "resources" &&
+    !(module === "workspace" && workspaceView === "builder") &&
+    !(module === "agents" && ["create-options", "detail", "blank-builder"].includes(agentCenterView));
   const breadcrumbItems =
     module === "workspace"
       ? workspaceView === "home"
