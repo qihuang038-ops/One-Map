@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "mapbox-gl/dist/mapbox-gl.css";
+import "tdesign-react/es/style/index.css";
 import "./globals.css";
 
 export const metadata: Metadata = {

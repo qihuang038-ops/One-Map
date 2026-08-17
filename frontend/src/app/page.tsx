@@ -18,6 +18,31 @@ import ReactFlow, {
   useNodesState,
   useReactFlow,
 } from "reactflow";
+import {
+  Button as TButton,
+  Card as TCard,
+  Descriptions as TDescriptions,
+  Divider as TDivider,
+  Drawer as TDrawer,
+  Empty as TEmpty,
+  Form as TForm,
+  Input as TInput,
+  Menu as TMenu,
+  Radio,
+  Select as TSelect,
+  Table as TTable,
+  Tag as TTag,
+} from "tdesign-react";
+import {
+  BookIcon,
+  ChevronLeftIcon,
+  DataSearchIcon,
+  GridViewIcon,
+  LayersIcon,
+  SearchIcon,
+  ServerIcon,
+  ViewListIcon,
+} from "tdesign-icons-react";
 import MapboxMap, { type SegmentationStatus, type VectorMapResult, type VectorStatistics } from "./MapboxMap";
 import "reactflow/dist/style.css";
 
@@ -56,7 +81,7 @@ type FlowNodeData = {
   resourceCategory?: string;
   dataPorts?: string[];
   standardSide?: "input" | "output";
-  testStatus?: "idle" | "running" | "passed";
+  testStatus?: "idle" | "running" | "passed" | "failed";
   config?: Record<string, string>;
 };
 
@@ -90,7 +115,7 @@ const resources: ResourceItem[] = [
     id: "understand-1",
     name: "耕地任务解析智能体",
     category: "understanding",
-    description: "将自然语言任务指令解析为分任务 JSON 和规则检索文本。",
+    description: "",
     inputType: "文本",
     outputType: "JSON / 文本",
     kind: "agent",
@@ -482,8 +507,9 @@ function getPortTop(index: number, total: number) {
   return `${((index + 1) * 100) / (total + 1)}%`;
 }
 
-function getTestStatusLabel(status?: "idle" | "running" | "passed") {
+function getTestStatusLabel(status?: "idle" | "running" | "passed" | "failed") {
   if (status === "passed") return "已通过";
+  if (status === "failed") return "未通过";
   if (status === "running") return "测试中";
   return "待测";
 }
@@ -506,7 +532,6 @@ function AgentNode({ data }: NodeProps<FlowNodeData>) {
       <Handle className="big-handle legacy-single-handle" type="target" position={Position.Left} />
       <span>{data.category}</span>
       <strong>{data.label}</strong>
-      {data.description ? <p className="node-description">{data.description}</p> : null}
       <div className="node-port-summary">
         <small>输入：{inputPorts.join(" / ")}</small>
         <small>输出：{outputPorts.join(" / ")}</small>
@@ -605,7 +630,7 @@ function FlowBuilder({
   const [edges, setEdges, onEdgesChange] = useEdgesState([]);
   const [activeCategory, setActiveCategory] =
     useState<ResourceCategory>("understanding");
-  const [notice, setNotice] = useState("智能体节点支持多输入/多输出端口；处理工具用于连接不同数据源类型。");
+  const [notice, setNotice] = useState("");
   const [isLegendCollapsed, setIsLegendCollapsed] = useState(false);
   const [selectedAgent, setSelectedAgent] = useState<FlowNodeData | null>(null);
   const [pendingToolChoice, setPendingToolChoice] =
@@ -773,16 +798,15 @@ function FlowBuilder({
   };
 
   return (
-    <div className="builder-shell">
+    <div className="builder-shell tdesign-flow-builder">
       <section className="canvas-panel">
         <div className="section-toolbar">
           <div>
             <strong>耕地保护用地监测协同流程</strong>
-            <p>拖拽智能体到画布。连接时如果数据类型不匹配，系统会要求选择处理工具。</p>
           </div>
           <div className="toolbar-actions">
-            <button className="secondary-button">保存模板</button>
-            <button className="primary-button">进入任务处理</button>
+            <TButton variant="outline">保存模板</TButton>
+            <TButton theme="primary">进入任务处理</TButton>
           </div>
         </div>
         <div
@@ -796,13 +820,14 @@ function FlowBuilder({
           >
             <div className="legend-header">
               <strong>数据类型图例</strong>
-              <button
+              <TButton
                 aria-label={isLegendCollapsed ? "展开数据类型图例" : "收起数据类型图例"}
                 onClick={() => setIsLegendCollapsed((current) => !current)}
-                type="button"
+                size="small"
+                variant="text"
               >
                 {isLegendCollapsed ? "展开" : "收起"}
-              </button>
+              </TButton>
             </div>
             {!isLegendCollapsed ? (
               <div className="legend-list">
@@ -845,9 +870,8 @@ function FlowBuilder({
         {selectedAgent ? (
           <div className="agent-detail-panel">
             <div className="agent-detail-head">
-              <span>{selectedAgent.category}</span>
+              <TTag theme="primary" variant="light">{selectedAgent.category}</TTag>
               <h3>{selectedAgent.label}</h3>
-              <p>{selectedAgent.description || "暂无简介。"}</p>
             </div>
             <div className="agent-detail-section">
               <strong>输入输出标准</strong>
@@ -873,14 +897,14 @@ function FlowBuilder({
                 <em>任务参数 / 图斑对象 / 中间结果 / 执行记录</em>
               </div>
             </div>
-            <button className="primary-button detail-action-button" onClick={() => onEditAgent(selectedAgent)} type="button">
+            <TButton block className="detail-action-button" onClick={() => onEditAgent(selectedAgent)} theme="primary">
               查看详情并编辑
-            </button>
+            </TButton>
           </div>
         ) : (
           <>
             <h3>连接校验</h3>
-            <p>{notice}</p>
+            {notice ? <p className="connection-notice">{notice}</p> : null}
             <div className="logic-card">
               <strong>工具插入规则</strong>
               <span>工具不是智能体，只作为连接线之后的数据处理组件出现。</span>
@@ -907,9 +931,9 @@ function FlowBuilder({
             <h3>
               {categories.find((category) => category.id === activeCategory)?.label}
             </h3>
-            <button className="text-button" onClick={activeCategory === "tools" ? undefined : onCreateAgent} type="button">
+            <TButton onClick={activeCategory === "tools" ? undefined : onCreateAgent} size="small" variant="text">
               {activeCategory === "tools" ? "新建工具" : "创建智能体"}
-            </button>
+            </TButton>
           </div>
           <div className="resource-cards">
             {filteredResources.map((resource) => {
@@ -1268,9 +1292,10 @@ function Workspace({
       coverImage: "/task-covers/construction-land.jpeg",
     },
   ];
-  const taskStatusOptions = ["全部状态", ...Array.from(new Set(recentTasks.map((task) => task.status)))];
-  const taskSceneOptions = ["全部场景", ...Array.from(new Set(recentTasks.map((task) => task.title.split(" / ")[0] || task.title)))];
-  const filteredRecentTasks = recentTasks.filter((task) => {
+  const visibleRecentTasks = recentTasks.filter((task) => task.id === "YDJC-2026-0418");
+  const taskStatusOptions = ["全部状态", ...Array.from(new Set(visibleRecentTasks.map((task) => task.status)))];
+  const taskSceneOptions = ["全部场景", ...Array.from(new Set(visibleRecentTasks.map((task) => task.title.split(" / ")[0] || task.title)))];
+  const filteredRecentTasks = visibleRecentTasks.filter((task) => {
     const keyword = taskSearchKeyword.trim().toLowerCase();
     const searchableText = [task.id, task.title, task.status, task.progress, ...task.agents, ...task.resources]
       .join(" ")
@@ -1283,7 +1308,7 @@ function Workspace({
       (taskSceneFilter === "全部场景" || taskScene === taskSceneFilter)
     );
   });
-  const selectedTask = recentTasks.find((task) => task.id === selectedTaskId) || recentTasks[0];
+  const selectedTask = visibleRecentTasks.find((task) => task.id === selectedTaskId) || visibleRecentTasks[0];
   const isCroplandStatisticsTask = selectedTask.id.startsWith("GDTJ");
   const taskResources = isCroplandStatisticsTask
     ? [
@@ -1673,31 +1698,33 @@ function Workspace({
   if (view === "builder") {
     return (
       <ReactFlowProvider>
-        <div className="subpage-heading">
-          <div>
-            <h2>多智能体系统编辑</h2>
-            <p>搭建智能体协同流程，定义数据传递、类型转换和处理工具。</p>
+        <section className="multi-agent-builder-page">
+          <div className="subpage-heading unified-page-heading">
+            <div>
+              <span className="builder-page-eyebrow unified-page-eyebrow">MULTI-AGENT WORKFLOW</span>
+              <h2 className="unified-page-title">多智能体系统编辑</h2>
+            </div>
+            <TButton onClick={() => setView("templates")} variant="outline">
+              返回模板选择
+            </TButton>
           </div>
-          <button className="secondary-button" onClick={() => setView("templates")}>
-            返回模板选择
-          </button>
-        </div>
-        <FlowBuilder onCreateAgent={onCreateAgent} onEditAgent={onEditAgent} />
+          <FlowBuilder onCreateAgent={onCreateAgent} onEditAgent={onEditAgent} />
+        </section>
       </ReactFlowProvider>
     );
   }
 
   if (view === "templates") {
     return (
-      <>
-        <div className="subpage-heading">
+      <section className="template-selection-page tdesign-choice-page">
+        <div className="subpage-heading unified-page-heading">
           <div>
-            <h2>选择任务模板</h2>
-            <p>选择系统内置模板、用户自建模板，或从空白模板开始。</p>
+            <span className="choice-page-eyebrow unified-page-eyebrow">TASK TEMPLATES</span>
+            <h2 className="unified-page-title">选择任务模板</h2>
           </div>
-          <button className="secondary-button" onClick={() => setView("home")}>
+          <TButton onClick={() => setView("home")} variant="outline">
             返回工作台
-          </button>
+          </TButton>
         </div>
         <div className="template-grid">
           {["耕地保护用地监测标准流程", "规划符合性快速审查流程", "县级巡查反馈复核流程", "空白流程"].map(
@@ -1707,21 +1734,26 @@ function Workspace({
                 key={name}
                 onClick={() => setView("builder")}
               >
-                <span>{index === 2 ? "用户自建模板" : index === 3 ? "空白模板" : "系统内置模板"}</span>
+                <span className="choice-card-icon" aria-hidden="true">
+                  {index === 0 ? <LayersIcon /> : index === 1 ? <DataSearchIcon /> : index === 2 ? <BookIcon /> : <GridViewIcon />}
+                </span>
+                <TTag theme={index === 0 ? "primary" : "default"} variant="light">
+                  {index === 2 ? "用户自建模板" : index === 3 ? "空白模板" : "系统内置模板"}
+                </TTag>
                 <strong>{name}</strong>
-                <p>选择后进入多智能体系统编辑界面，配置智能体、资源、工具和连接关系。</p>
+                <span className="choice-card-action">选择模板</span>
               </button>
             ),
           )}
         </div>
-      </>
+      </section>
     );
   }
 
   if (view === "processing") {
     return (
-      <section className={agentExecutionCollapsed ? "task-processing-page execution-collapsed" : "task-processing-page"}>
-        <div className="task-processing-heading">
+      <section className={agentExecutionCollapsed ? "task-processing-page tdesign-task-processing execution-collapsed" : "task-processing-page tdesign-task-processing"}>
+        <div className="task-processing-heading unified-page-heading">
           <button
             aria-label={taskInputCollapsed ? "展开任务输入与资源" : "收起任务输入与资源"}
             className="task-input-heading-toggle"
@@ -1731,9 +1763,11 @@ function Workspace({
           >
             <span className={taskInputCollapsed ? "side-expand-icon" : "side-collapse-icon"} />
           </button>
+          <div>
+            <span className="unified-page-eyebrow">{selectedTask.id}</span>
+            <h2 className="unified-page-title">{selectedTask.title}</h2>
+          </div>
           <div className="task-title-line">
-            <span>{selectedTask.id}</span>
-            <h2>{selectedTask.title}</h2>
             <em>{selectedTask.status}</em>
             <p>{selectedTask.progress}</p>
           </div>
@@ -1746,15 +1780,13 @@ function Workspace({
                 <div className="task-panel-title with-action">
                   <div>
                     <strong>智能体参数</strong>
-                    <span>本次任务内调整组件关联与运行参数。</span>
                   </div>
                 </div>
-                <button className="secondary-button" onClick={() => setSelectedExecutionAgent(null)} type="button">
+                <TButton onClick={() => setSelectedExecutionAgent(null)} variant="outline">
                   返回任务输入
-                </button>
+                </TButton>
                 <div className="task-input-card selected-agent-card">
                   <b>{selectedExecutionAgent.label}</b>
-                  <p>{selectedExecutionAgent.description}</p>
                   <span>输入：{selectedExecutionAgent.inputType}</span>
                   <span>输出：{selectedExecutionAgent.outputType}</span>
                 </div>
@@ -1777,7 +1809,6 @@ function Workspace({
                       </button>
                       {expandedComponentId === component.id ? (
                         <div className="component-inline-param-panel">
-                          <p>{component.description}</p>
                           <div className="task-param-group task-agent-param-group">
                             {getTaskComponentParams(component).map(([key, value]) => (
                               <label key={key}>
@@ -1790,7 +1821,7 @@ function Workspace({
                               </label>
                             ))}
                           </div>
-                          <button className="primary-button" type="button">保存组件参数</button>
+                          <TButton theme="primary">保存组件参数</TButton>
                         </div>
                       ) : null}
                     </article>
@@ -1803,7 +1834,6 @@ function Workspace({
                 <div className="task-panel-title with-action">
                   <div>
                     <strong>任务输入与资源</strong>
-                    <span>任务来源、输入数据包和已接入资源。</span>
                   </div>
                 </div>
                 <div className="task-standard-input-editor">
@@ -1842,10 +1872,9 @@ function Workspace({
                   ) : (
                     <div className="task-input-card empty-standard-input">
                       <b>尚未配置标准输入</b>
-                      <p>请在下方智能体执行区域点击“标准输入”，选择数据类型后，在这里上传或填写对应数据。</p>
-                      <button className="secondary-button" onClick={() => openStandardModal("input")} type="button">
+                      <TButton onClick={() => openStandardModal("input")} variant="outline">
                         配置标准输入
-                      </button>
+                      </TButton>
                     </div>
                   )}
                 </div>
@@ -1915,7 +1944,7 @@ function Workspace({
                           <span>已加载到地图</span>
                           <span>可叠加研判结果</span>
                         </div>
-                        <button className="secondary-button" type="button">下载数据</button>
+                        <TButton variant="outline">下载数据</TButton>
                       </div>
                       <MapboxMap
                         cachedVectorResult={selectedResultTab.type === "矢量" ? cachedVectorResult : null}
@@ -2031,24 +2060,19 @@ function Workspace({
           <div className="agent-execution-head">
             <div>
               <strong>智能体执行区域</strong>
-              <span>
-                {agentExecutionCollapsed
-                  ? "执行区域已收起，上方任务输入、地图结果和运行结果区域已扩展。"
-                  : "双击智能体可在左侧调整本次任务参数。"}
-              </span>
             </div>
             <div className="execution-control-buttons">
-              <button className="secondary-button" onClick={() => openStandardModal("input")} type="button">
+              <TButton onClick={() => openStandardModal("input")} variant="outline">
                 标准输入
-              </button>
-              <button className="secondary-button" onClick={() => openStandardModal("output")} type="button">
+              </TButton>
+              <TButton onClick={() => openStandardModal("output")} variant="outline">
                 标准输出
-              </button>
-              <button
-                className="primary-button"
+              </TButton>
+              <TButton
                 disabled={segmentationStatus === "processing" || pendingSegmentationRun}
+                loading={segmentationStatus === "processing" || pendingSegmentationRun}
                 onClick={handleRunTask}
-                type="button"
+                theme="primary"
               >
                 {pendingSegmentationRun
                   ? "运行中"
@@ -2057,11 +2081,11 @@ function Workspace({
                   : segmentationStatus === "selecting"
                     ? "绘制中"
                     : "运行"}
-              </button>
-              <button className="secondary-button" type="button">按步调试</button>
-              <button className="secondary-button" type="button">暂停</button>
-              <button className="secondary-button danger-button" type="button">终止</button>
-              <button className="text-button" onClick={() => setView("builder")} type="button">进入流程编辑</button>
+              </TButton>
+              <TButton variant="outline">按步调试</TButton>
+              <TButton variant="outline">暂停</TButton>
+              <TButton theme="danger" variant="outline">终止</TButton>
+              <TButton onClick={() => setView("builder")} variant="text">进入流程编辑</TButton>
               <button
                 aria-label={agentExecutionCollapsed ? "展开执行区" : "收起执行区"}
                 className="execution-collapse-button"
@@ -2087,7 +2111,7 @@ function Workspace({
             <div className="meta-modal runtime-standard-modal">
               <div className="modal-header">
                 <strong>{standardModalSide === "input" ? "选择标准输入数据类型" : "选择标准输出数据类型"}</strong>
-                <button onClick={() => setStandardModalSide(null)} type="button">关闭</button>
+                <TButton onClick={() => setStandardModalSide(null)} variant="text">关闭</TButton>
               </div>
               <div className="standard-option-list">
                 {(standardModalSide === "input" ? inputDataStandardOptions : outputDataStandardOptions).map((item) => (
@@ -2098,20 +2122,18 @@ function Workspace({
                     type="button"
                   >
                     <strong>{normalizeDataStandardLabel(item.label)}</strong>
-                    <span>{item.description}</span>
                   </button>
                 ))}
               </div>
               <div className="modal-actions">
-                <button className="secondary-button" onClick={() => setStandardModalSide(null)} type="button">取消</button>
-                <button
-                  className="primary-button"
+                <TButton onClick={() => setStandardModalSide(null)} variant="outline">取消</TButton>
+                <TButton
                   disabled={selectedRuntimeStandards.length === 0}
                   onClick={confirmRuntimeStandard}
-                  type="button"
+                  theme="primary"
                 >
                   添加到画布
-                </button>
+                </TButton>
               </div>
             </div>
           </div>
@@ -2121,66 +2143,49 @@ function Workspace({
   }
 
   return (
-    <section className="workspace-task-panel">
-        <div className="panel-header">
+    <section className="workspace-task-panel tdesign-workspace-page">
+        <div className="panel-header unified-page-heading">
           <div>
-            <h3>近期任务</h3>
-            <p>查看最近发起的业务处理任务，进入后可继续查看智能体流程、资源调用和处理结果。</p>
+            <span className="workspace-page-eyebrow unified-page-eyebrow">BUSINESS WORKBENCH</span>
+            <h2 className="unified-page-title">业务工作台</h2>
           </div>
-          <button className="primary-button" onClick={() => setView("templates")}>
-            新建任务
-          </button>
         </div>
         <div className="task-toolbar" aria-label="近期任务检索筛选工具">
-          <label className="task-search-box">
-            <input
-              onChange={(event) => setTaskSearchKeyword(event.target.value)}
-              placeholder="搜索任务编号、名称、智能体或资源"
-              type="search"
-              value={taskSearchKeyword}
-            />
-          </label>
-          <select
+          <TInput
+            clearable
+            onChange={(value) => setTaskSearchKeyword(value)}
+            placeholder="搜索任务编号、名称、智能体或资源"
+            prefixIcon={<SearchIcon />}
+            value={taskSearchKeyword}
+          />
+          <TSelect
             aria-label="按任务状态筛选"
-            onChange={(event) => setTaskStatusFilter(event.target.value)}
+            onChange={(value) => setTaskStatusFilter(String(value))}
+            options={taskStatusOptions.map((status) => ({ label: status, value: status }))}
             value={taskStatusFilter}
-          >
-            {taskStatusOptions.map((status) => (
-              <option key={status} value={status}>
-                {status}
-              </option>
-            ))}
-          </select>
-          <select
+          />
+          <TSelect
             aria-label="按业务场景筛选"
-            onChange={(event) => setTaskSceneFilter(event.target.value)}
+            onChange={(value) => setTaskSceneFilter(String(value))}
+            options={taskSceneOptions.map((scene) => ({ label: scene, value: scene }))}
             value={taskSceneFilter}
-          >
-            {taskSceneOptions.map((scene) => (
-              <option key={scene} value={scene}>
-                {scene}
-              </option>
-            ))}
-          </select>
-          <div className="task-view-toggle" role="group" aria-label="视图切换">
-            <button
-              className={taskViewMode === "card" ? "active" : ""}
-              onClick={() => setTaskViewMode("card")}
-              type="button"
-            >
-              卡片
-            </button>
-            <button
-              className={taskViewMode === "list" ? "active" : ""}
-              onClick={() => setTaskViewMode("list")}
-              type="button"
-            >
-              列表
-            </button>
-          </div>
+          />
+          <Radio.Group
+            aria-label="视图切换"
+            onChange={(value) => setTaskViewMode(value as "card" | "list")}
+            options={[
+              { label: <><GridViewIcon /> 卡片</>, value: "card" },
+              { label: <><ViewListIcon /> 列表</>, value: "list" },
+            ]}
+            value={taskViewMode}
+            variant="outline"
+          />
+          <TButton className="workspace-new-task-button" onClick={() => setView("templates")} theme="primary">
+            新建任务
+          </TButton>
         </div>
         {filteredRecentTasks.length === 0 ? (
-          <div className="task-empty-state">暂无匹配任务</div>
+          <TEmpty className="task-empty-state" description="暂无匹配任务" />
         ) : (
         <div className={taskViewMode === "list" ? "task-card-grid list-view" : "task-card-grid"}>
           {filteredRecentTasks.map((task) => (
@@ -2203,7 +2208,13 @@ function Workspace({
                     <strong>{task.id}</strong>
                     <small>{task.updatedAt}</small>
                   </span>
-                  <em className={"task-status status-" + task.status}>{task.status}</em>
+                  <TTag
+                    className={"task-status status-" + task.status}
+                    theme={task.status === "已完成" ? "success" : task.status === "执行中" ? "primary" : "warning"}
+                    variant="light"
+                  >
+                    {task.status}
+                  </TTag>
                 </div>
                 <h4>{task.title}</h4>
                 <p>{task.progress}</p>
@@ -2211,7 +2222,7 @@ function Workspace({
                   <b>智能体</b>
                   <div className="task-chip-list agent-chips">
                     {task.agents.map((agent) => (
-                      <span key={agent}>{agent}</span>
+                      <TTag key={agent} theme="primary" variant="light">{agent}</TTag>
                     ))}
                   </div>
                 </div>
@@ -2219,7 +2230,7 @@ function Workspace({
                   <b>资源</b>
                   <div className="task-chip-list resource-chips">
                     {task.resources.map((resource) => (
-                      <span key={resource}>{resource}</span>
+                      <TTag key={resource} variant="light-outline">{resource}</TTag>
                     ))}
                   </div>
                 </div>
@@ -2904,7 +2915,24 @@ function BlankAgentBuilder({
   const hasUserComponents = nodes.some((node) => !node.id.startsWith("standard-"));
   const testableNodes = nodes.filter((node) => !node.id.startsWith("standard-"));
   const selectedNode = nodes.find((node) => node.id === selectedNodeId);
+  const isInputOutputConnected = useMemo(() => {
+    const adjacency = new Map<string, string[]>();
+    edges.forEach((edge) => {
+      adjacency.set(edge.source, [...(adjacency.get(edge.source) || []), edge.target]);
+    });
+    const visited = new Set<string>();
+    const pending = ["standard-input"];
+    while (pending.length > 0) {
+      const current = pending.pop();
+      if (!current || visited.has(current)) continue;
+      if (current === "standard-output") return true;
+      visited.add(current);
+      pending.push(...(adjacency.get(current) || []));
+    }
+    return false;
+  }, [edges]);
   const allComponentsPassed =
+    isInputOutputConnected &&
     testableNodes.length > 0 &&
     testableNodes.every((node) => node.data.testStatus === "passed");
 
@@ -3046,10 +3074,21 @@ function BlankAgentBuilder({
 
   const runPipelineTest = () => {
     if (testableNodes.length === 0) {
-      setTestResult("请先从组件库拖入组件，再进行联调测试。");
+      setTestResult("联调未通过：画布中没有可测试组件。");
       return;
     }
-    setTestResult("正在按当前连接关系调配组件...");
+    if (!isInputOutputConnected) {
+      setNodes((currentNodes) =>
+        currentNodes.map((node) =>
+          node.id.startsWith("standard-")
+            ? node
+            : { ...node, data: { ...node.data, testStatus: "failed" } },
+        ),
+      );
+      setTestResult("联调未通过：标准输入与标准输出未连通。");
+      return;
+    }
+    setTestResult("联调测试中…");
     setNodes((currentNodes) =>
       currentNodes.map((node) =>
         node.id.startsWith("standard-")
@@ -3065,21 +3104,20 @@ function BlankAgentBuilder({
             : { ...node, data: { ...node.data, testStatus: "passed" } },
         ),
       );
-      setTestResult("联调通过：已完成测试输入解析、组件调用、数据包传递和输出标准校验。模拟输出包含 JSON 研判结论、矢量结果包和报告摘要。");
+      setTestResult("联调通过。");
     }, 700);
   };
 
   return (
-    <div className="blank-builder-layout">
+    <div className="blank-builder-layout tdesign-agent-builder">
       <section className="blank-flow-panel">
         <div className="section-toolbar">
           <div>
             <strong>拖拽式快速配置</strong>
-            <p>中间区域用于搭建智能体内部工作流，定义输入、处理逻辑、输出和资源调用关系。</p>
           </div>
           <div className="toolbar-actions">
-            <button className="secondary-button">保存草稿</button>
-            <button className="primary-button" onClick={onSave} type="button">发布智能体</button>
+            <TButton variant="outline">保存草稿</TButton>
+            <TButton onClick={onSave} theme="primary">发布智能体</TButton>
           </div>
         </div>
         <div
@@ -3090,8 +3128,7 @@ function BlankAgentBuilder({
         >
           {!hasUserComponents ? (
             <div className="blank-canvas-empty">
-              <strong>从输入标准开始连接内部流程</strong>
-              <span>从下方组件库拖入组件，连接输入数据标准、处理组件和输出数据标准，形成智能体内部信息流。</span>
+              <strong>请拖入组件并连接输入与输出</strong>
             </div>
           ) : null}
           <ReactFlow
@@ -3123,14 +3160,16 @@ function BlankAgentBuilder({
 
       <aside className="debug-panel">
         <h3>配置联调</h3>
-        <div className="side-panel-tabs">
-          <button className={sidePanelTab === "config" ? "active" : ""} onClick={() => setSidePanelTab("config")} type="button">
-            组件配置
-          </button>
-          <button className={sidePanelTab === "test" ? "active" : ""} onClick={() => setSidePanelTab("test")} type="button">
-            联调测试
-          </button>
-        </div>
+        <Radio.Group
+          className="side-panel-tabs"
+          onChange={(value) => setSidePanelTab(value as "config" | "test")}
+          options={[
+            { label: "组件配置", value: "config" },
+            { label: "联调测试", value: "test" },
+          ]}
+          value={sidePanelTab}
+          variant="outline"
+        />
         <div className="debug-chat test-panel">
           {sidePanelTab === "config" ? (
             <div className="test-section component-config-section">
@@ -3138,7 +3177,7 @@ function BlankAgentBuilder({
               {selectedNode && !selectedNode.id.startsWith("standard-") ? (
                 <>
                   <div className="selected-component-title">
-                    <span>{selectedNode.data.category}</span>
+                    <TTag theme="primary" variant="light">{selectedNode.data.category}</TTag>
                     <b>{selectedNode.data.label}</b>
                   </div>
                   <div className="component-config-form">
@@ -3155,7 +3194,7 @@ function BlankAgentBuilder({
                   </div>
                 </>
               ) : (
-                <p>点击画布中的组件后，可配置提示词、模型参数、检索范围或数据查询条件。</p>
+                <TEmpty description="请选择画布组件" />
               )}
             </div>
           ) : null}
@@ -3185,7 +3224,7 @@ function BlankAgentBuilder({
                     <p>请先从下方组件库拖入组件。</p>
                   )}
                 </div>
-                <button className="primary-button" onClick={runPipelineTest} type="button">逐个调配测试</button>
+                <TButton block onClick={runPipelineTest} theme="primary">运行联调测试</TButton>
               </div>
               <div className="test-section result-section">
                 <div className="result-section-header">
@@ -3199,7 +3238,7 @@ function BlankAgentBuilder({
                     下载结果包
                   </a>
                 </div>
-                <p>{allComponentsPassed ? testResult : testResult || "所有组件测试跑通后，将在这里查看输出结果。"}</p>
+                {testResult ? <p>{testResult}</p> : null}
               </div>
             </>
           ) : null}
@@ -3209,7 +3248,7 @@ function BlankAgentBuilder({
       <section className="build-resource-dock">
         <div className="resource-list-header">
           <h3>组件库</h3>
-          <button className="text-button">添加资源</button>
+          <TButton size="small" variant="text">添加资源</TButton>
         </div>
         <div className="build-resource-tabs">
           {buildResourceCategories.map((item) => (
@@ -3395,11 +3434,10 @@ function AgentInternalStructure({
         <div className="section-toolbar">
           <div>
             <strong>内部组件编排</strong>
-            <p>{template.summary}</p>
           </div>
           <div className="toolbar-actions">
-            <button className="secondary-button" onClick={onBack} type="button">返回智能体中心</button>
-            <button className="primary-button" onClick={onEdit} type="button">编辑智能体</button>
+            <TButton onClick={onBack} variant="outline">返回</TButton>
+            <TButton onClick={onEdit} theme="primary">编辑智能体</TButton>
           </div>
         </div>
         <div className="agent-internal-canvas">
@@ -3428,17 +3466,16 @@ function AgentInternalStructure({
         {selectedNode && !selectedNode.id.startsWith("standard-") ? (
           <div className="agent-internal-component-only">
             <div className="agent-internal-side-head">
-              <button className="secondary-button" onClick={() => setSelectedNodeId(null)} type="button">
+              <TButton onClick={() => setSelectedNodeId(null)} variant="outline">
                 返回智能体详情
-              </button>
+              </TButton>
             </div>
             <div className="agent-internal-section selected-internal-component">
               <strong>组件详情</strong>
               <>
                 <div className="selected-component-title">
-                  <span>{selectedNode.data.category}</span>
+                  <TTag theme="primary" variant="light">{selectedNode.data.category}</TTag>
                   <b>{selectedNode.data.label}</b>
-                  <p>{selectedNode.data.description || selectedNode.data.config?.组件说明}</p>
                 </div>
                 <div className="component-config-form">
                   <label>
@@ -3466,9 +3503,8 @@ function AgentInternalStructure({
         ) : (
           <>
             <div className="agent-internal-summary">
-              <span>{agent.category}</span>
+              <TTag theme="primary" variant="light">{agent.category}</TTag>
               <h3>{agent.name}</h3>
-              <p>{template.summary}</p>
             </div>
             <div className="agent-internal-section">
               <strong>输入输出标准</strong>
@@ -3495,9 +3531,8 @@ function AgentInternalStructure({
               <div className="agent-component-list">
                 {template.components.map((component) => (
                   <article key={component.id}>
-                    <span>{component.category}</span>
+                    <TTag variant="light">{component.category}</TTag>
                     <b>{component.name}</b>
-                    <p>{component.description}</p>
                     <em>{component.inputType} → {component.outputType}</em>
                   </article>
                 ))}
@@ -3532,7 +3567,9 @@ function AgentCenter({
   const [keyword, setKeyword] = useState("");
   const [category, setCategory] = useState("全部类型");
   const [status, setStatus] = useState("全部状态");
-  const [selectedAgentId, setSelectedAgentId] = useState(agentRecords[0].id);
+  const [selectedAgentId, setSelectedAgentId] = useState(
+    agentRecords.find((agent) => agent.name === navigation.editingAgent?.label)?.id || agentRecords[0].id,
+  );
 
   const categoryOptions = ["全部类型", ...Array.from(new Set(agentRecords.map((agent) => agent.category)))];
   const statusOptions = ["全部状态", "启用", "调试中", "停用"];
@@ -3553,20 +3590,22 @@ function AgentCenter({
     const isEditing = navigation.mode === "edit";
     return (
       <ReactFlowProvider>
-        <div className="subpage-heading">
-          <div>
-            <h2>{isEditing ? `编辑：${navigation.editingAgent?.label}` : "智能体敏捷开发"}</h2>
-            <p>{isEditing ? "基于当前智能体的输入输出与内部组织结构进行修改，保存后返回多智能体编辑界面。" : "通过工作流、资源装配、对话调试和校准提示快速完成智能体配置。"}</p>
+        <section className="agent-agile-page">
+          <div className="subpage-heading unified-page-heading">
+            <div>
+              <span className="agent-agile-eyebrow unified-page-eyebrow">AGENT DEVELOPMENT</span>
+              <h2 className="unified-page-title">{isEditing ? `编辑：${navigation.editingAgent?.label}` : "智能体敏捷开发"}</h2>
+            </div>
+            <TButton onClick={navigation.returnToWorkspace ? onBackToWorkspace : () => setView("list")} variant="outline">
+              {navigation.returnToWorkspace ? "返回多智能体编辑" : "返回智能体中心"}
+            </TButton>
           </div>
-          <button className="secondary-button" onClick={navigation.returnToWorkspace ? onBackToWorkspace : () => setView("list")}>
-            {navigation.returnToWorkspace ? "返回多智能体编辑" : "返回智能体中心"}
-          </button>
-        </div>
-        <BlankAgentBuilder
-          inputStandards={selectedInputStandards}
-          outputStandards={selectedOutputStandards}
-          onSave={navigation.returnToWorkspace ? onBackToWorkspace : undefined}
-        />
+          <BlankAgentBuilder
+            inputStandards={selectedInputStandards}
+            outputStandards={selectedOutputStandards}
+            onSave={navigation.returnToWorkspace ? onBackToWorkspace : undefined}
+          />
+        </section>
       </ReactFlowProvider>
     );
   }
@@ -3574,56 +3613,61 @@ function AgentCenter({
   if (view === "detail") {
     return (
       <ReactFlowProvider>
-        <div className="subpage-heading">
-          <div>
-            <h2>{selectedAgent.name}</h2>
-            <p>以智能体敏捷开发界面的方式展示该智能体的内部组件、连接关系、输入输出标准和执行逻辑。</p>
+        <section className="agent-detail-page">
+          <div className="subpage-heading unified-page-heading">
+            <div>
+              <span className="agent-detail-eyebrow unified-page-eyebrow">AGENT DETAIL</span>
+              <h2 className="unified-page-title">{selectedAgent.name}</h2>
+            </div>
+            <TButton onClick={navigation.returnToWorkspace ? onBackToWorkspace : () => setView("list")} variant="outline">
+              {navigation.returnToWorkspace ? "返回多智能体编辑" : "返回智能体中心"}
+            </TButton>
           </div>
-          <button className="secondary-button" onClick={() => setView("list")} type="button">
-            返回智能体中心
-          </button>
-        </div>
-        <AgentInternalStructure
-          key={selectedAgent.id}
-          agent={selectedAgent}
-          onBack={() => setView("list")}
-          onEdit={() => {
-            setSelectedInputStandards(splitDataPorts(selectedAgent.inputType));
-            setSelectedOutputStandards(splitDataPorts(selectedAgent.outputType));
-            setView("blank-builder");
-          }}
-        />
+          <AgentInternalStructure
+            key={selectedAgent.id}
+            agent={selectedAgent}
+            onBack={navigation.returnToWorkspace ? onBackToWorkspace : () => setView("list")}
+            onEdit={() => {
+              setSelectedInputStandards(splitDataPorts(selectedAgent.inputType));
+              setSelectedOutputStandards(splitDataPorts(selectedAgent.outputType));
+              setView("blank-builder");
+            }}
+          />
+        </section>
       </ReactFlowProvider>
     );
   }
 
   if (view === "create-options") {
     return (
-      <>
-        <div className="subpage-heading">
+      <section className="agent-create-choice-page tdesign-choice-page">
+        <div className="subpage-heading unified-page-heading">
           <div>
-            <h2>创建智能体</h2>
-            <p>可以从模板、已有智能体或空白配置开始。</p>
+            <span className="choice-page-eyebrow unified-page-eyebrow">AGENT CREATION</span>
+            <h2 className="unified-page-title">创建智能体</h2>
           </div>
-          <button className="secondary-button" onClick={navigation.returnToWorkspace ? onBackToWorkspace : () => setView("list")}>
+          <TButton onClick={navigation.returnToWorkspace ? onBackToWorkspace : () => setView("list")} variant="outline">
             {navigation.returnToWorkspace ? "返回多智能体编辑" : "返回智能体中心"}
-          </button>
+          </TButton>
         </div>
         <section className="create-option-grid">
           <button className="create-option-card" type="button">
-            <span>方式一</span>
+            <span className="choice-card-icon" aria-hidden="true"><BookIcon /></span>
+            <TTag theme="primary" variant="light">方式一</TTag>
             <strong>从模板创建</strong>
-            <p>选择任务理解、数据调度、模型调度、知识调度、研判或解释类模板。</p>
+            <span className="choice-card-action">选择模板</span>
           </button>
           <button className="create-option-card" type="button">
-            <span>方式二</span>
+            <span className="choice-card-icon" aria-hidden="true"><ServerIcon /></span>
+            <TTag variant="light">方式二</TTag>
             <strong>从已有智能体创建</strong>
-            <p>复制已有智能体配置，再调整资源、提示词和输入输出标准。</p>
+            <span className="choice-card-action">选择智能体</span>
           </button>
           <button className="create-option-card active" onClick={() => setShowBlankMeta(true)} type="button">
-            <span>方式三</span>
+            <span className="choice-card-icon" aria-hidden="true"><GridViewIcon /></span>
+            <TTag theme="primary" variant="light">方式三</TTag>
             <strong>空白创建</strong>
-            <p>先定义元信息和多模态输入输出标准，再进入拖拽式快速配置。</p>
+            <span className="choice-card-action">开始创建</span>
           </button>
         </section>
 
@@ -3632,7 +3676,7 @@ function AgentCenter({
             <div className="agent-meta-modal">
               <div className="modal-header">
                 <strong>智能体元信息</strong>
-                <button onClick={() => setShowBlankMeta(false)} type="button">关闭</button>
+                <TButton onClick={() => setShowBlankMeta(false)} variant="text">关闭</TButton>
               </div>
               <div className="meta-stepper">
                 {["基础信息", "输入标准", "输出标准"].map((item, index) => (
@@ -3686,33 +3730,30 @@ function AgentCenter({
                 </div>
               ) : null}
               <div className="modal-actions">
-                <button className="secondary-button" onClick={() => setShowBlankMeta(false)} type="button">取消</button>
-                <button className="primary-button" onClick={() => setView("blank-builder")} type="button">进入快速配置</button>
+                <TButton onClick={() => setShowBlankMeta(false)} variant="outline">取消</TButton>
+                <TButton onClick={() => setView("blank-builder")} theme="primary">进入快速配置</TButton>
               </div>
             </div>
           </div>
         ) : null}
-      </>
+      </section>
     );
   }
 
   return (
-    <>
-      <section className="agent-directory-toolbar">
-        <div className="agent-directory-title">
-          <div>
-            <p>管理已经创建的业务智能体，查看输入输出标准、资源范围和运行状态。</p>
-          </div>
-          <button className="primary-button" onClick={() => setView("create-options")}>新建智能体</button>
+    <div className="agent-directory-page">
+      <section className="agent-directory-heading unified-page-heading">
+        <div>
+          <span className="unified-page-eyebrow">AGENT CENTER</span>
+          <h2 className="unified-page-title">智能体中心</h2>
         </div>
+      </section>
+      <section className="agent-directory-toolbar">
         <div className="agent-directory-filters">
-          <input placeholder="搜索名称、编号或业务场景" value={keyword} onChange={(event) => setKeyword(event.target.value)} />
-          <select value={category} onChange={(event) => setCategory(event.target.value)}>
-            {categoryOptions.map((item) => <option key={item}>{item}</option>)}
-          </select>
-          <select value={status} onChange={(event) => setStatus(event.target.value)}>
-            {statusOptions.map((item) => <option key={item}>{item}</option>)}
-          </select>
+          <TInput clearable onChange={setKeyword} placeholder="搜索名称、编号或业务场景" prefixIcon={<SearchIcon />} value={keyword} />
+          <TSelect onChange={(value) => setCategory(String(value))} options={categoryOptions.map((item) => ({ label: item, value: item }))} value={category} />
+          <TSelect onChange={(value) => setStatus(String(value))} options={statusOptions.map((item) => ({ label: item, value: item }))} value={status} />
+          <TButton onClick={() => setView("create-options")} theme="primary">新建智能体</TButton>
         </div>
       </section>
       <section className="agent-card-grid">
@@ -3727,11 +3768,12 @@ function AgentCenter({
                 style={{ backgroundImage: `url("${getAgentCategoryBackground(agent.category)}")` }}
               />
               <div className="agent-card-actions">
-                <button type="button">查看文档</button>
+                <button className="agent-card-text-action" type="button">查看文档</button>
                 <button
+                  className="agent-card-text-action"
                   onClick={() => {
-                    setSelectedAgentId(agent.id);
                     setView("detail");
+                    setSelectedAgentId(agent.id);
                   }}
                   type="button"
                 >
@@ -3761,14 +3803,14 @@ function AgentCenter({
                 <span>资源：{agent.resourceScope}</span>
               </div>
               <div className="agent-card-footer">
-                <em>{agent.status}</em>
+                <TTag theme={agent.status === "启用" ? "success" : agent.status === "调试中" ? "primary" : "default"} variant="light">{agent.status}</TTag>
                 <small>{agent.updatedAt}</small>
               </div>
             </article>
           );
         })}
       </section>
-    </>
+    </div>
   );
 }
 function ResourceCenter({
@@ -3943,6 +3985,9 @@ function ResourceCenter({
   const [activeDomain, setActiveDomain] = useState("data");
   const [selectedResourceId, setSelectedResourceId] = useState(managedResources[0].id);
   const [viewMode, setViewMode] = useState<"list" | "grid">("grid");
+  const [resourceKeyword, setResourceKeyword] = useState("");
+  const [resourceTypeFilter, setResourceTypeFilter] = useState("全部类型");
+  const [resourceStatusFilter, setResourceStatusFilter] = useState("全部状态");
   const [serviceResourceId, setServiceResourceId] = useState<string | null>(null);
   const [resourceView, setResourceView] = useState<"manager" | "upload">("manager");
   const [resourceSelectionMode, setResourceSelectionMode] = useState(sharedSelectionMode);
@@ -3995,7 +4040,15 @@ function ResourceCenter({
     { id: "cloud_cover", name: "cloud_cover", type: "数值", desc: "云量比例", required: "选填", system: false },
   ]);
   const resourceLibraryPanelRef = useRef<HTMLElement | null>(null);
-  const filteredResources = managedResources.filter((item) => item.domain === activeDomain);
+  const domainResources = managedResources.filter((item) => item.domain === activeDomain);
+  const filteredResources = domainResources.filter((item) => {
+    const keyword = resourceKeyword.trim().toLowerCase();
+    const keywordMatched = !keyword || [item.name, item.id, item.source, item.service]
+      .some((value) => value.toLowerCase().includes(keyword));
+    const typeMatched = resourceTypeFilter === "全部类型" || item.type === resourceTypeFilter;
+    const statusMatched = resourceStatusFilter === "全部状态" || item.status === resourceStatusFilter;
+    return keywordMatched && typeMatched && statusMatched;
+  });
   useEffect(() => {
     if (sharedSelectionMode) {
       setResourceSelectionMode(true);
@@ -4018,6 +4071,29 @@ function ResourceCenter({
     managedResources.find((item) => item.id === selectedResourceId && item.domain === activeDomain) ||
     filteredResources[0] ||
     managedResources[0];
+  const resourceDomainIcons: Record<string, React.ReactElement> = {
+    data: <LayersIcon />,
+    model: <ServerIcon />,
+    llm: <DataSearchIcon />,
+    knowledge: <BookIcon />,
+  };
+  const resourceTableColumns = [
+    { colKey: "name", title: "资源名称", width: 210, ellipsis: true },
+    { colKey: "type", title: "类型", width: 100 },
+    { colKey: "source", title: "来源", width: 90 },
+    {
+      colKey: "status",
+      title: "状态",
+      width: 90,
+      cell: ({ row }: { row: (typeof managedResources)[number] }) => (
+        <TTag theme={row.status === "可用" ? "success" : row.status === "待复核" ? "warning" : "primary"} variant="light">
+          {row.status}
+        </TTag>
+      ),
+    },
+    { colKey: "quality", title: "质量", width: 72, cell: ({ row }: { row: (typeof managedResources)[number] }) => `${row.quality}%` },
+    { colKey: "updated", title: "更新时间", width: 110 },
+  ];
   const serviceResource = serviceResourceId ? managedResources.find((item) => item.id === serviceResourceId) : null;
   const defaultDataProfile = {
     visualTitle: "空间数据预览",
@@ -4194,15 +4270,15 @@ function ResourceCenter({
     ];
 
     return (
-      <div className="resource-upload-page">
-        <section className="resource-upload-hero">
+      <div className="resource-upload-page tdesign-resource-center">
+        <section className="resource-upload-hero unified-page-heading">
           <div>
-            <span>资源接入</span>
-            <h2>登记外部资源服务</h2>
+            <span className="unified-page-eyebrow">RESOURCE ACCESS</span>
+            <h2 className="unified-page-title">登记外部资源服务</h2>
           </div>
-          <button className="secondary-button" onClick={() => setResourceView("manager")} type="button">
+          <TButton onClick={() => setResourceView("manager")} variant="outline">
             返回资源中心
-          </button>
+          </TButton>
         </section>
 
         <section className="resource-upload-step-layout">
@@ -4349,8 +4425,7 @@ function ResourceCenter({
                   <strong>字段与元数据</strong>
                   <span>系统推荐字段会默认保留，用户可以继续添加资源服务返回的扩展字段。</span>
                 </div>
-                <button
-                  className="secondary-button"
+                <TButton
                   onClick={() =>
                     setUploadFields((current) => [
                       ...current,
@@ -4364,10 +4439,10 @@ function ResourceCenter({
                       },
                     ])
                   }
-                  type="button"
+                  variant="outline"
                 >
                   添加字段
-                </button>
+                </TButton>
               </div>
               <div className="resource-field-editor">
                 <div className="resource-field-header">
@@ -4667,11 +4742,11 @@ function ResourceCenter({
               ["结构治理", "生成可供智能体检索的规则片段"],
             ];
     return (
-      <div className="resource-workbench-page governance-page">
-        <section className="resource-management-heading">
+    <div className="resource-workbench-page governance-page tdesign-resource-center">
+        <section className="resource-management-heading unified-page-heading">
           <div>
-            <h2>资源治理</h2>
-            <p>质量、语义、标准和异常统一治理</p>
+            <span className="unified-page-eyebrow">RESOURCE GOVERNANCE</span>
+            <h2 className="unified-page-title">资源治理</h2>
           </div>
         </section>
         <section className="governance-tab-workspace">
@@ -4711,16 +4786,15 @@ function ResourceCenter({
               <div>
                 <strong>治理任务队列</strong>
               </div>
-              <button
-                className="secondary-button"
+              <TButton
                 onClick={() => {
                   setGovernanceTaskModalOpen(true);
                   setGovernanceTaskStep(0);
                 }}
-                type="button"
+                variant="outline"
               >
                 新增任务
-              </button>
+              </TButton>
             </div>
             <div className="governance-directory-list">
               {governanceTasks.map(([name, type, task, status, dimension]) => (
@@ -5142,7 +5216,13 @@ function ResourceCenter({
       (resource) => resource.category === selectedCityResourceCategory,
     );
     return (
-      <div className="resource-workbench-page city-sharing-page">
+      <div className="resource-workbench-page city-sharing-page tdesign-resource-center">
+        <section className="resource-sharing-heading unified-page-heading">
+          <div>
+            <span className="unified-page-eyebrow">RESOURCE SHARING</span>
+            <h2 className="unified-page-title">资源共享</h2>
+          </div>
+        </section>
         {isProvinceUser ? (
           <>
           <section className="province-sharing-layout">
@@ -5369,9 +5449,9 @@ function ResourceCenter({
               <div className="resource-panel-title">
                 <strong>我的资源</strong>
                 <div className="city-resource-actions">
-                  <button className="primary-button" onClick={() => setCityUploadChoiceOpen(true)} type="button">
+                  <TButton onClick={() => setCityUploadChoiceOpen(true)} theme="primary">
                     上传资源
-                  </button>
+                  </TButton>
                 </div>
               </div>
               <div className="city-resource-toolbar">
@@ -5510,11 +5590,10 @@ function ResourceCenter({
                     <div>
                       <span>上传到省级审核</span>
                       <h2>登记资源</h2>
-                      <p>按约定补充资源信息，提交后进入省级审批与治理队列。</p>
                     </div>
-                    <button className="secondary-button" onClick={() => setCityUploadModalOpen(false)} type="button">
+                    <TButton onClick={() => setCityUploadModalOpen(false)} variant="outline">
                       关闭
-                    </button>
+                    </TButton>
                   </header>
                   <div className="city-upload-modal-grid">
                     <article className="resource-upload-card">
@@ -5544,8 +5623,8 @@ function ResourceCenter({
                     </article>
                   </div>
                   <div className="city-upload-modal-actions">
-                    <button className="secondary-button" onClick={() => setCityUploadModalOpen(false)} type="button">取消</button>
-                    <button className="primary-button" onClick={() => setCityUploadModalOpen(false)} type="button">提交省级审核</button>
+                    <TButton onClick={() => setCityUploadModalOpen(false)} variant="outline">取消</TButton>
+                    <TButton onClick={() => setCityUploadModalOpen(false)} theme="primary">提交省级审核</TButton>
                   </div>
                 </section>
               </div>
@@ -5557,19 +5636,21 @@ function ResourceCenter({
   }
 
   return (
-    <div className="resource-workbench-page">
-      <section className="resource-management-heading">
-        <h2>资源管理工作台</h2>
-        <p>数据、模型、大模型、知识资源统一管理</p>
+    <div className="resource-workbench-page tdesign-resource-manager tdesign-resource-center">
+      <section className="resource-management-heading unified-page-heading">
+        <div>
+          <span className="resource-heading-eyebrow unified-page-eyebrow">RESOURCE MANAGEMENT</span>
+          <h2 className="unified-page-title">资源管理工作台</h2>
+        </div>
       </section>
 
       <section className="resource-summary-grid">
         {resourceSummary.map(([label, value, hint]) => (
-          <article key={label}>
+          <TCard bordered key={label} size="small">
             <span>{label}</span>
             <strong>{value}</strong>
             <small>{hint}</small>
-          </article>
+          </TCard>
         ))}
       </section>
 
@@ -5579,23 +5660,27 @@ function ResourceCenter({
             <strong>资源域</strong>
             <span>目录与来源</span>
           </div>
-          {resourceDomains.map((domain) => (
-            <button
-              className={activeDomain === domain.id ? "active" : ""}
-              key={domain.id}
-              onClick={() => {
-                setActiveDomain(domain.id);
-                const first = managedResources.find((item) => item.domain === domain.id);
-                if (first) setSelectedResourceId(first.id);
-              }}
-              type="button"
-            >
-              <span>
-                <b>{domain.name}</b>
-                <small>{domain.count} 项资源</small>
-              </span>
-            </button>
-          ))}
+          <TMenu
+            onChange={(value) => {
+              const domainId = String(value);
+              setActiveDomain(domainId);
+              setResourceTypeFilter("全部类型");
+              setResourceStatusFilter("全部状态");
+              const first = managedResources.find((item) => item.domain === domainId);
+              if (first) setSelectedResourceId(first.id);
+            }}
+            value={activeDomain}
+            width="100%"
+          >
+            {resourceDomains.map((domain) => (
+              <TMenu.MenuItem icon={resourceDomainIcons[domain.id]} key={domain.id} value={domain.id}>
+                <span className="resource-domain-menu-label">
+                  <b>{domain.name}</b>
+                  <small>{domain.count} 项</small>
+                </span>
+              </TMenu.MenuItem>
+            ))}
+          </TMenu>
           <div className="resource-folder-tree">
             {resourceDomains
               .find((domain) => domain.id === activeDomain)
@@ -5606,73 +5691,45 @@ function ResourceCenter({
         </aside>
 
         <section className="resource-library-panel" ref={resourceLibraryPanelRef}>
-          <div className="resource-library-toolbar">
-            <input placeholder="搜索资源名称、编号、来源或服务" />
-            <select defaultValue="全部类型">
-              <option>全部类型</option>
-              <option>矢量</option>
-              <option>栅格</option>
-              <option>模型服务</option>
-              <option>大模型API</option>
-              <option>文本</option>
-            </select>
-            <select defaultValue="全部状态">
-              <option>全部状态</option>
-              <option>可用</option>
-              <option>调试中</option>
-              <option>待复核</option>
-            </select>
-            <div className="resource-view-toggle">
-              <button className={viewMode === "list" ? "active" : ""} onClick={() => setViewMode("list")} type="button">
-                列表
-              </button>
-            <button className={viewMode === "grid" ? "active" : ""} onClick={() => setViewMode("grid")} type="button">
-                卡片
-              </button>
-            </div>
+          <TForm className="resource-library-toolbar" layout="inline">
+            <TInput clearable onChange={(value) => setResourceKeyword(String(value))} placeholder="搜索资源名称、编号、来源或服务" prefixIcon={<SearchIcon />} value={resourceKeyword} />
+            <TSelect onChange={(value) => setResourceTypeFilter(String(value))} options={["全部类型", ...Array.from(new Set(domainResources.map((item) => item.type)))].map((value) => ({ label: value, value }))} value={resourceTypeFilter} />
+            <TSelect onChange={(value) => setResourceStatusFilter(String(value))} options={["全部状态", ...Array.from(new Set(domainResources.map((item) => item.status)))].map((value) => ({ label: value, value }))} value={resourceStatusFilter} />
+            <Radio.Group
+              className="resource-view-toggle"
+              onChange={(value) => setViewMode(value as "list" | "grid")}
+              options={[{ label: <><ViewListIcon />列表</>, value: "list" }, { label: <><GridViewIcon />卡片</>, value: "grid" }]}
+              value={viewMode}
+              variant="default-filled"
+            />
             {resourceSelectionMode ? (
-              <button
-                className="primary-button"
+              <TButton
                 onClick={() => {
                   setResourceSelectionMode(false);
                   setSelectedSharedResourceIds([]);
                   onFinishSharedSelection?.();
                 }}
-                type="button"
+                theme="primary"
               >
                 加入个人资源库{selectedSharedResourceIds.length ? `（${selectedSharedResourceIds.length}）` : ""}
-              </button>
+              </TButton>
             ) : null}
-          </div>
+          </TForm>
 
           <div className={viewMode === "list" ? "resource-table-view" : "resource-grid-view"}>
-            {viewMode === "list" ? (
-              <>
-                <div className="resource-table-row header">
-                  <span>资源名称</span>
-                  <span>类型</span>
-                  <span>来源</span>
-                  <span>状态</span>
-                  <span>质量</span>
-                  <span>更新时间</span>
-                </div>
-                {filteredResources.map((resource) => (
-                  <button
-                    className={selectedResource.id === resource.id ? "resource-table-row active" : "resource-table-row"}
-                    key={resource.id}
-                    onClick={() => setSelectedResourceId(resource.id)}
-                    onDoubleClick={() => setResourceSelectionMode(true)}
-                    type="button"
-                  >
-                    <strong>{resource.name}</strong>
-                    <span>{resource.type}</span>
-                    <span>{resource.source}</span>
-                    <em>{resource.status}</em>
-                    <span>{resource.quality}%</span>
-                    <span>{resource.updated}</span>
-                  </button>
-                ))}
-              </>
+            {filteredResources.length === 0 ? (
+              <TEmpty className="resource-empty-state" description="未找到符合条件的资源" />
+            ) : viewMode === "list" ? (
+              <TTable
+                columns={resourceTableColumns}
+                data={filteredResources}
+                empty={<TEmpty description="暂无资源" />}
+                hover
+                onRowClick={({ row }) => setSelectedResourceId(row.id)}
+                rowClassName={({ row }) => row.id === selectedResource.id ? "active" : ""}
+                rowKey="id"
+                size="medium"
+              />
             ) : (
               filteredResources.map((resource) => {
                 const governanceStatus = Number(resource.quality) >= 95 && resource.status === "可用" ? "已治理" : "未治理";
@@ -5728,80 +5785,110 @@ function ResourceCenter({
           </div>
         </section>
 
-        <aside className="resource-detail-panel">
-          <div className="resource-detail-head">
-            <div>
-              <span>{selectedResource.type}</span>
-              <h3>{selectedResource.name}</h3>
-              <p>{selectedResource.service}</p>
-            </div>
-            <button className="secondary-button" onClick={() => setServiceResourceId(selectedResource.id)} type="button">
-              查看服务
-            </button>
-          </div>
-          <div className="resource-detail-section">
-            <strong>基础信息</strong>
-            <div className="resource-info-list">
-              <span>来源</span><b>{selectedResource.source}</b>
-              <span>权限</span><b>{selectedResource.access}</b>
-              <span>格式</span><b>{selectedResource.format}</b>
-              <span>调用次数</span><b>{selectedResource.callCount}</b>
-            </div>
-          </div>
-          <div className="resource-detail-section">
-            <strong>元数据</strong>
-            <div className="resource-chip-list">
-              {selectedResource.metadata.map((item) => (
-                <span key={item}>{item}</span>
-              ))}
-            </div>
-          </div>
-          <div className="resource-detail-section">
-            <strong>字段 / 输入输出</strong>
-            <div className="resource-chip-list compact">
-              {selectedResource.fields.map((field) => (
-                <span key={field}>{field}</span>
-              ))}
-            </div>
-          </div>
-          <div className="resource-detail-section">
-            <strong>可调用智能体</strong>
-            <div className="resource-agent-links">
-              {selectedResource.usedBy.map((agent) => (
-                <span key={agent}>{agent}</span>
-              ))}
-            </div>
-          </div>
+        <aside className="resource-detail-panel tdesign-resource-detail">
+          <TCard
+            footer={(
+              <TButton block onClick={() => setServiceResourceId(selectedResource.id)} theme="primary">
+                查看服务详情
+              </TButton>
+            )}
+            bordered={false}
+            header={(
+              <div className="tdesign-resource-detail-head">
+                <TTag shape="round" theme="primary" variant="light">{selectedResource.type}</TTag>
+                <h3>{selectedResource.name}</h3>
+                <p>{selectedResource.service}</p>
+              </div>
+            )}
+            headerBordered
+            shadow={false}
+          >
+            <section className="tdesign-resource-detail-section">
+              <strong>基础信息</strong>
+              <TDescriptions
+                bordered
+                column={1}
+                items={[
+                  { label: "来源", content: selectedResource.source },
+                  { label: "权限", content: selectedResource.access },
+                  { label: "格式", content: selectedResource.format },
+                  { label: "调用次数", content: selectedResource.callCount },
+                ]}
+                size="small"
+                tableLayout="auto"
+              />
+            </section>
+            <TDivider />
+            <section className="tdesign-resource-detail-section">
+              <strong>元数据</strong>
+              <div className="tdesign-resource-tags">
+                {selectedResource.metadata.map((item) => (
+                  <TTag key={item} variant="light">{item}</TTag>
+                ))}
+              </div>
+            </section>
+            <TDivider />
+            <section className="tdesign-resource-detail-section">
+              <strong>字段 / 输入输出</strong>
+              <div className="tdesign-resource-tags code-tags">
+                {selectedResource.fields.map((field) => (
+                  <TTag key={field} theme="primary" variant="light-outline">{field}</TTag>
+                ))}
+              </div>
+            </section>
+            <TDivider />
+            <section className="tdesign-resource-detail-section">
+              <strong>可调用智能体</strong>
+              <div className="tdesign-resource-tags">
+                {selectedResource.usedBy.map((agent) => (
+                  <TTag key={agent} theme="success" variant="light">{agent}</TTag>
+                ))}
+              </div>
+            </section>
+          </TCard>
         </aside>
       </section>
-      {serviceResource ? (
-        <div className="resource-service-overlay">
-          <section className="resource-service-drawer" role="dialog" aria-label="资源服务详情">
+      <TDrawer
+        className="resource-service-tdrawer"
+        closeOnEscKeydown
+        closeOnOverlayClick
+        destroyOnClose
+        footer={false}
+        header={false}
+        onClose={() => setServiceResourceId(null)}
+        size="min(1280px, calc(100vw - 48px))"
+        visible={Boolean(serviceResource)}
+      >
+        {serviceResource ? (
+          <section className="resource-service-drawer" aria-label="资源服务详情">
             <header className="resource-service-header">
               <div>
-                <span>{serviceResource.domain === "data" ? "数据资源服务" : "资源服务"}</span>
+                <div className="resource-service-title-tags">
+                  <TTag theme="primary" variant="light">{serviceResource.domain === "data" ? "数据资源服务" : "资源服务"}</TTag>
+                  <TTag theme={serviceResource.status === "可用" ? "success" : "warning"} variant="light">{serviceResource.status}</TTag>
+                </div>
                 <h2>{serviceResource.name}</h2>
                 <p>{serviceResource.service} · {serviceResource.format}</p>
               </div>
-              <button className="secondary-button" onClick={() => setServiceResourceId(null)} type="button">
+              <TButton onClick={() => setServiceResourceId(null)} variant="outline">
                 关闭
-              </button>
+              </TButton>
             </header>
 
             {serviceResource.domain === "data" ? (
               <div className="data-service-grid">
-                <article className="data-service-card service-visual-card">
+                <TCard bordered className="data-service-card service-visual-card">
                   <div className="service-section-title">
                     <strong>{serviceProfile.visualTitle}</strong>
                     <span>{serviceProfile.visualHint}</span>
                   </div>
                   <div className="data-service-map-preview">
                     <MapboxMap basemapStyle="lightVector" />
-                    <b className="data-service-map-label">{serviceResource.type}</b>
+                    <TTag className="data-service-map-label" theme="primary" variant="light">{serviceResource.type}</TTag>
                   </div>
-                </article>
+                </TCard>
 
-                <article className="data-service-card">
+                <TCard bordered className="data-service-card service-log-card">
                   <div className="service-section-title">
                     <strong>历史调用日志</strong>
                     <span>记录智能体、人工工作台和服务接口的访问情况。</span>
@@ -5812,69 +5899,83 @@ function ResourceCenter({
                         <span>{time}</span>
                         <b>{caller}</b>
                         <em>{action}</em>
-                        <strong>{status}</strong>
+                        <TTag theme={status.includes("成功") ? "success" : "warning"} variant="light">{status}</TTag>
                       </div>
                     ))}
                   </div>
-                </article>
+                </TCard>
 
-                <article className="data-service-card metadata-service-card">
+                <TCard bordered className="data-service-card metadata-service-card">
                   <div className="service-section-title">
                     <strong>元数据信息</strong>
                     <span>服务注册、空间范围、字段和更新信息。</span>
                   </div>
-                  <div className="service-metadata-grid">
-                    <span>来源</span><b>{serviceResource.source}</b>
-                    <span>权限</span><b>{serviceResource.access}</b>
-                    <span>服务</span><b>{serviceResource.service}</b>
-                    <span>更新时间</span><b>{serviceResource.updated}</b>
-                    <span>调用次数</span><b>{serviceResource.callCount}</b>
+                  <div className="metadata-service-scroll">
+                    <TDescriptions
+                      bordered
+                      column={1}
+                      items={[
+                        { label: "来源", content: serviceResource.source },
+                        { label: "权限", content: serviceResource.access },
+                        { label: "服务", content: serviceResource.service },
+                        { label: "更新时间", content: serviceResource.updated },
+                        { label: "调用次数", content: serviceResource.callCount },
+                      ]}
+                      size="small"
+                      tableLayout="auto"
+                    />
+                    <div className="resource-service-tag-list code-tags">
+                      {serviceResource.metadata.concat(serviceResource.fields).map((item) => (
+                        <TTag key={item} theme="primary" variant="light-outline">{item}</TTag>
+                      ))}
+                    </div>
                   </div>
-                  <div className="resource-chip-list compact">
-                    {serviceResource.metadata.concat(serviceResource.fields).map((item) => (
-                      <span key={item}>{item}</span>
-                    ))}
-                  </div>
-                </article>
+                </TCard>
               </div>
             ) : serviceResource.domain === "llm" ? (
               <div className="llm-service-grid">
-                <article className="data-service-card llm-service-card">
+                <TCard bordered className="data-service-card llm-service-card">
                   <div className="service-section-title">
                     <strong>大模型 API 接入</strong>
                     <span>用于注册用户智能体可调用的大语言模型或多模态模型服务。</span>
                   </div>
-                  <div className="service-metadata-grid">
-                    <span>服务类型</span><b>{serviceResource.type}</b>
-                    <span>调用协议</span><b>{serviceResource.format}</b>
-                    <span>鉴权方式</span><b>{serviceResource.metadata.find((item) => item.includes("鉴权")) || "API Key"}</b>
-                    <span>调用次数</span><b>{serviceResource.callCount}</b>
-                    <span>更新时间</span><b>{serviceResource.updated}</b>
-                    <span>状态</span><b>{serviceResource.status}</b>
-                  </div>
-                </article>
-                <article className="data-service-card">
+                  <TDescriptions
+                    bordered
+                    column={1}
+                    items={[
+                      { label: "服务类型", content: serviceResource.type },
+                      { label: "调用协议", content: serviceResource.format },
+                      { label: "鉴权方式", content: serviceResource.metadata.find((item) => item.includes("鉴权")) || "API Key" },
+                      { label: "调用次数", content: serviceResource.callCount },
+                      { label: "更新时间", content: serviceResource.updated },
+                      { label: "状态", content: <TTag theme="success" variant="light">{serviceResource.status}</TTag> },
+                    ]}
+                    size="small"
+                    tableLayout="auto"
+                  />
+                </TCard>
+                <TCard bordered className="data-service-card">
                   <div className="service-section-title">
                     <strong>能力与参数</strong>
                     <span>智能体创建时可选择该资源，并配置提示词、温度、最大输出和结构化返回。</span>
                   </div>
-                  <div className="resource-chip-list compact">
+                  <div className="resource-service-tag-list code-tags">
                     {serviceResource.metadata.concat(serviceResource.fields).map((item) => (
-                      <span key={item}>{item}</span>
+                      <TTag key={item} theme="primary" variant="light-outline">{item}</TTag>
                     ))}
                   </div>
-                </article>
-                <article className="data-service-card">
+                </TCard>
+                <TCard bordered className="data-service-card">
                   <div className="service-section-title">
                     <strong>可调用智能体</strong>
                     <span>这些智能体已绑定或可选择该大模型 API。</span>
                   </div>
-                  <div className="resource-agent-links">
+                  <div className="resource-service-tag-list">
                     {serviceResource.usedBy.map((agent) => (
-                      <span key={agent}>{agent}</span>
+                      <TTag key={agent} theme="success" variant="light">{agent}</TTag>
                     ))}
                   </div>
-                </article>
+                </TCard>
               </div>
             ) : (
               <div className="resource-service-placeholder">
@@ -5883,8 +5984,8 @@ function ResourceCenter({
               </div>
             )}
           </section>
-        </div>
-      ) : null}
+        ) : null}
+      </TDrawer>
     </div>
   );
 }
@@ -5911,8 +6012,6 @@ export default function Home() {
     mode: "list",
     returnToWorkspace: false,
   });
-  const moduleTitle =
-    module === "workspace" ? "业务工作台" : module === "resources" ? "资源中心" : module === "agents" ? "智能体中心" : "共享空间";
   const currentUser = userRole === "province"
     ? { name: "张三", jobNo: "30892", label: "省级用户", org: "省级自然资源主管部门", scope: "统筹能力建设、下沉共享与回流审核", avatar: "张" }
     : { name: "李四", jobNo: "21706", label: "市级用户", org: "市级自然资源主管部门", scope: "接入地方资源、调用省级能力与反馈成效", avatar: "李" };
@@ -5941,6 +6040,9 @@ export default function Home() {
     governance: "资源治理",
     sharing: "资源共享",
   };
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+  }, [agentCenterView, module, resourceSubView, workspaceView]);
   const openAgentCreate = () => {
     setAgentNavigation({ mode: "create", returnToWorkspace: true });
     setAgentCenterView("create-options");
@@ -5948,7 +6050,7 @@ export default function Home() {
   };
   const openAgentEdit = (agent: FlowNodeData) => {
     setAgentNavigation({ mode: "edit", returnToWorkspace: true, editingAgent: agent });
-    setAgentCenterView("blank-builder");
+    setAgentCenterView("detail");
     setModule("agents");
   };
   const backToWorkspace = () => {
@@ -5956,10 +6058,6 @@ export default function Home() {
     setAgentCenterView("list");
     setModule("workspace");
   };
-  const showContentTopbar =
-    module !== "resources" &&
-    !(module === "workspace" && workspaceView === "builder") &&
-    !(module === "agents" && ["create-options", "detail", "blank-builder"].includes(agentCenterView));
   const breadcrumbItems =
     module === "workspace"
       ? workspaceView === "home"
@@ -6024,17 +6122,18 @@ export default function Home() {
     <main className={"app-shell " + (sidebarCollapsed ? "sidebar-collapsed" : "")}>
       <header className="app-topbar">
         <div className="app-topbar-left">
-          <button
-            aria-label={sidebarCollapsed ? "展开侧边栏" : "收起侧边栏"}
-            className="topbar-sidebar-toggle"
-            onClick={() => setSidebarCollapsed((current) => !current)}
-            type="button"
-          >
-            <span />
-          </button>
+          {sidebarCollapsed ? (
+            <button
+              aria-label="展开侧边栏"
+              className="topbar-sidebar-toggle"
+              onClick={() => setSidebarCollapsed(false)}
+              type="button"
+            >
+              <span />
+            </button>
+          ) : null}
           <div className="topbar-brand">
             <strong>省域自然资源“一张图”人工智能平台</strong>
-            <small>多智能体协同 · 资源统一管理 · 结果可解释</small>
           </div>
           <nav className="topbar-breadcrumb" aria-label="页面层级导航">
             {breadcrumbItems.map((item, index) => (
@@ -6053,9 +6152,9 @@ export default function Home() {
           </nav>
         </div>
         <div className="app-topbar-right">
-          <button className="shared-space-link" onClick={() => setModule("shared")} type="button">
+          <TButton className="shared-space-link" onClick={() => setModule("shared")} variant="text">
             共享空间
-          </button>
+          </TButton>
           <div className="user-avatar-menu" aria-label="登录用户">
             <button
               className="user-avatar-trigger"
@@ -6111,73 +6210,58 @@ export default function Home() {
         </div>
       </header>
       <aside className="sidebar">
+        <div className="sidebar-collapse-row">
+          <button
+            aria-label="收起侧边栏"
+            className="sidebar-collapse-control"
+            onClick={() => setSidebarCollapsed(true)}
+            type="button"
+          >
+            <ChevronLeftIcon />
+            <span>收起侧栏</span>
+          </button>
+        </div>
         <div className="brand">
           <div>
             <strong>省域自然资源“一张图”</strong>
-            <span>人工智能平台原型</span>
           </div>
         </div>
-        <nav className="primary-nav">
-          {[
-            ["workspace", "业务工作台", "业"],
-            ["resources", "资源中心", "资"],
-            ["agents", "智能体中心", "智"],
-          ].map(([key, label, shortLabel]) => (
-            <div className="nav-group" key={key}>
-              <button
-                className={module === key ? "active" : ""}
-                onClick={() => {
-                  if (key === "workspace") {
-                    setWorkspaceView("home");
-                  }
-                  if (key === "resources") {
-                    setResourceSubView("management");
-                    setResourceSharedSelectionMode(false);
-                  }
-                  if (key === "agents") {
-                    setAgentNavigation({ mode: "list", returnToWorkspace: false });
-                    setAgentCenterView("list");
-                  }
-                  setModule(key as ModuleKey);
-                }}
-                title={label}
-              >
-                <span className="nav-short">{shortLabel}</span>
-                <span className="nav-label">{label}</span>
-              </button>
-              {key === "resources" ? (
-                <div className="sidebar-subnav">
-                  {resourceSubViews.map((item) => (
-                    <button
-                      className={module === "resources" && resourceSubView === item.id ? "active" : ""}
-                      key={item.id}
-                      onClick={() => {
-                        setResourceSubView(item.id);
-                        setModule("resources");
-                      }}
-                      title={item.label}
-                      type="button"
-                    >
-                      <span className="nav-short sub">{item.shortLabel}</span>
-                      <span className="nav-label">{item.label}</span>
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          ))}
-        </nav>
+        <TMenu
+          className="primary-nav tdesign-primary-nav"
+          defaultExpanded={["resources"]}
+          onChange={(value) => {
+            const next = String(value);
+            if (next === "workspace") {
+              setWorkspaceView("home");
+              setModule("workspace");
+              return;
+            }
+            if (next === "agents") {
+              setAgentNavigation({ mode: "list", returnToWorkspace: false });
+              setAgentCenterView("list");
+              setModule("agents");
+              return;
+            }
+            if (next === "management" || next === "governance") {
+              setResourceSubView(next);
+              setResourceSharedSelectionMode(false);
+              setModule("resources");
+            }
+          }}
+          value={module === "resources" ? resourceSubView : module}
+          width="100%"
+        >
+          <TMenu.MenuItem icon={<BookIcon />} value="workspace">业务工作台</TMenu.MenuItem>
+          <TMenu.SubMenu icon={<LayersIcon />} title="资源中心" value="resources">
+            {resourceSubViews.map((item) => (
+              <TMenu.MenuItem key={item.id} value={item.id}>{item.label}</TMenu.MenuItem>
+            ))}
+          </TMenu.SubMenu>
+          <TMenu.MenuItem icon={<ServerIcon />} value="agents">智能体中心</TMenu.MenuItem>
+        </TMenu>
       </aside>
 
       <section className="main-surface">
-        {showContentTopbar ? (
-          <header className="topbar">
-            <div>
-              <span>多智能体协同 · 资源统一管理 · 结果可解释</span>
-              <h1>{moduleTitle}</h1>
-            </div>
-          </header>
-        ) : null}
         {module === "workspace" ? (
           <Workspace
             onCreateAgent={openAgentCreate}

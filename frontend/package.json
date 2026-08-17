@@ -12,7 +12,8 @@
     "next": "16.1.4",
     "react": "19.2.3",
     "react-dom": "19.2.3",
-    "reactflow": "^11.11.4"
+    "reactflow": "^11.11.4",
+    "tdesign-react": "^1.18.1"
   },
   "devDependencies": {
     "@types/node": "^20",
