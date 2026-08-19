@@ -100,6 +100,34 @@ type AgentNavigationState = {
   editingAgent?: FlowNodeData;
 };
 
+type PersistedNavigationState = {
+  module: ModuleKey;
+  workspaceView: WorkspaceView;
+  resourceSubView: ResourceSubView;
+  resourceSharedSelectionMode: boolean;
+  agentCenterView: AgentCenterView;
+  selectedAgentId: string;
+  agentNavigation: AgentNavigationState;
+};
+
+const NAVIGATION_STORAGE_KEY = "one-map-platform-navigation";
+
+function isOneOf<T extends string>(value: unknown, options: readonly T[]): value is T {
+  return typeof value === "string" && options.includes(value as T);
+}
+
+function isFlowNodeData(value: unknown): value is FlowNodeData {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Partial<FlowNodeData>;
+  return (
+    typeof candidate.label === "string" &&
+    typeof candidate.category === "string" &&
+    typeof candidate.inputType === "string" &&
+    typeof candidate.outputType === "string" &&
+    isOneOf(candidate.kind, ["agent", "tool", "resource"] as const)
+  );
+}
+
 const categories: Array<{ id: ResourceCategory; label: string }> = [
   { id: "understanding", label: "任务理解" },
   { id: "data", label: "数据调度" },
@@ -3548,11 +3576,15 @@ function AgentInternalStructure({
 function AgentCenter({
   navigation,
   onBackToWorkspace,
+  selectedAgentId,
+  setSelectedAgentId,
   view,
   setView,
 }: {
   navigation: AgentNavigationState;
   onBackToWorkspace: () => void;
+  selectedAgentId: string;
+  setSelectedAgentId: (agentId: string) => void;
   view: AgentCenterView;
   setView: (view: AgentCenterView) => void;
 }) {
@@ -3567,10 +3599,6 @@ function AgentCenter({
   const [keyword, setKeyword] = useState("");
   const [category, setCategory] = useState("全部类型");
   const [status, setStatus] = useState("全部状态");
-  const [selectedAgentId, setSelectedAgentId] = useState(
-    agentRecords.find((agent) => agent.name === navigation.editingAgent?.label)?.id || agentRecords[0].id,
-  );
-
   const categoryOptions = ["全部类型", ...Array.from(new Set(agentRecords.map((agent) => agent.category)))];
   const statusOptions = ["全部状态", "启用", "调试中", "停用"];
 
@@ -6005,13 +6033,92 @@ export default function Home() {
   const [resourceSubView, setResourceSubView] = useState<ResourceSubView>("management");
   const [resourceSharedSelectionMode, setResourceSharedSelectionMode] = useState(false);
   const [agentCenterView, setAgentCenterView] = useState<AgentCenterView>("list");
+  const [selectedAgentId, setSelectedAgentId] = useState(agentRecords[0].id);
   const [userRole, setUserRole] = useState<UserRole>("province");
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [navigationReady, setNavigationReady] = useState(false);
   const [agentNavigation, setAgentNavigation] = useState<AgentNavigationState>({
     mode: "list",
     returnToWorkspace: false,
   });
+
+  useEffect(() => {
+    try {
+      const rawState = window.sessionStorage.getItem(NAVIGATION_STORAGE_KEY);
+      if (!rawState) return;
+
+      const saved = JSON.parse(rawState) as Partial<PersistedNavigationState>;
+      if (isOneOf(saved.module, ["workspace", "resources", "agents", "shared"] as const)) {
+        setModule(saved.module);
+      }
+      if (isOneOf(saved.workspaceView, ["home", "templates", "builder", "processing"] as const)) {
+        setWorkspaceView(saved.workspaceView);
+      }
+      if (isOneOf(saved.resourceSubView, ["management", "governance", "sharing"] as const)) {
+        setResourceSubView(saved.resourceSubView);
+      }
+      if (typeof saved.resourceSharedSelectionMode === "boolean") {
+        setResourceSharedSelectionMode(saved.resourceSharedSelectionMode);
+      }
+      if (isOneOf(saved.agentCenterView, ["list", "create-options", "blank-builder", "detail"] as const)) {
+        setAgentCenterView(saved.agentCenterView);
+      }
+      if (
+        typeof saved.selectedAgentId === "string" &&
+        agentRecords.some((agent) => agent.id === saved.selectedAgentId)
+      ) {
+        setSelectedAgentId(saved.selectedAgentId);
+      }
+
+      const savedAgentNavigation = saved.agentNavigation;
+      if (
+        savedAgentNavigation &&
+        isOneOf(savedAgentNavigation.mode, ["list", "create", "edit"] as const) &&
+        typeof savedAgentNavigation.returnToWorkspace === "boolean"
+      ) {
+        setAgentNavigation({
+          mode: savedAgentNavigation.mode,
+          returnToWorkspace: savedAgentNavigation.returnToWorkspace,
+          editingAgent: isFlowNodeData(savedAgentNavigation.editingAgent)
+            ? savedAgentNavigation.editingAgent
+            : undefined,
+        });
+      }
+    } catch {
+      window.sessionStorage.removeItem(NAVIGATION_STORAGE_KEY);
+    } finally {
+      setNavigationReady(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!navigationReady) return;
+
+    const state: PersistedNavigationState = {
+      module,
+      workspaceView,
+      resourceSubView,
+      resourceSharedSelectionMode,
+      agentCenterView,
+      selectedAgentId,
+      agentNavigation,
+    };
+    try {
+      window.sessionStorage.setItem(NAVIGATION_STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Keep navigation usable when browser storage is disabled or unavailable.
+    }
+  }, [
+    agentCenterView,
+    agentNavigation,
+    module,
+    navigationReady,
+    resourceSharedSelectionMode,
+    resourceSubView,
+    selectedAgentId,
+    workspaceView,
+  ]);
   const currentUser = userRole === "province"
     ? { name: "张三", jobNo: "30892", label: "省级用户", org: "省级自然资源主管部门", scope: "统筹能力建设、下沉共享与回流审核", avatar: "张" }
     : { name: "李四", jobNo: "21706", label: "市级用户", org: "市级自然资源主管部门", scope: "接入地方资源、调用省级能力与反馈成效", avatar: "李" };
@@ -6041,8 +6148,9 @@ export default function Home() {
     sharing: "资源共享",
   };
   useEffect(() => {
+    if (!navigationReady) return;
     window.scrollTo({ top: 0, left: 0, behavior: "auto" });
-  }, [agentCenterView, module, resourceSubView, workspaceView]);
+  }, [agentCenterView, module, navigationReady, resourceSubView, workspaceView]);
   const openAgentCreate = () => {
     setAgentNavigation({ mode: "create", returnToWorkspace: true });
     setAgentCenterView("create-options");
@@ -6050,6 +6158,9 @@ export default function Home() {
   };
   const openAgentEdit = (agent: FlowNodeData) => {
     setAgentNavigation({ mode: "edit", returnToWorkspace: true, editingAgent: agent });
+    setSelectedAgentId(
+      agentRecords.find((record) => record.name === agent.label)?.id || agentRecords[0].id,
+    );
     setAgentCenterView("detail");
     setModule("agents");
   };
@@ -6117,6 +6228,10 @@ export default function Home() {
                 onClick: undefined,
               },
             ];
+
+  if (!navigationReady) {
+    return <main aria-busy="true" className="app-shell" />;
+  }
 
   return (
     <main className={"app-shell " + (sidebarCollapsed ? "sidebar-collapsed" : "")}>
@@ -6282,6 +6397,8 @@ export default function Home() {
           <AgentCenter
             navigation={agentNavigation}
             onBackToWorkspace={backToWorkspace}
+            selectedAgentId={selectedAgentId}
+            setSelectedAgentId={setSelectedAgentId}
             setView={setAgentCenterView}
             view={agentCenterView}
           />
